@@ -5,6 +5,8 @@ import android.content.ComponentName;
 import android.content.Intent;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.provider.Settings;
 import android.service.notification.NotificationListenerService;
 import android.text.InputType;
@@ -23,6 +25,14 @@ public class MainActivity extends Activity {
     private EditText keywords;
     private EditText reply;
     private EditText delay;
+    private TextView modelStatus;
+    private final Handler h = new Handler(Looper.getMainLooper());
+    private final Runnable poll = new Runnable() {
+        public void run() {
+            modelStatus.setText(ModelManager.statusText(MainActivity.this));
+            h.postDelayed(this, 1000);
+        }
+    };
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -92,6 +102,21 @@ public class MainActivity extends Activity {
         });
         root.addView(clear);
 
+        root.addView(label("AI model (one-time download, Wi-Fi only, about 1 GB)"));
+        modelStatus = new TextView(this);
+        modelStatus.setTextSize(16);
+        root.addView(modelStatus);
+
+        Button dl = new Button(this);
+        dl.setText("Download AI model");
+        dl.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                ModelManager.start(MainActivity.this);
+                modelStatus.setText(ModelManager.statusText(MainActivity.this));
+            }
+        });
+        root.addView(dl);
+
         log = new TextView(this);
         log.setTextSize(14);
         log.setPadding(0, 24, 0, 0);
@@ -113,6 +138,13 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         refresh();
+        h.post(poll);
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        h.removeCallbacks(poll);
     }
 
     private void refresh() {
