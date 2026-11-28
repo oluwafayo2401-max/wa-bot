@@ -1,10 +1,12 @@
 package com.fayo.wabot;
 
 import android.app.Activity;
+import android.content.ComponentName;
 import android.content.Intent;
 import android.os.Build;
 import android.os.Bundle;
 import android.provider.Settings;
+import android.service.notification.NotificationListenerService;
 import android.text.InputType;
 import android.view.View;
 import android.widget.Button;
@@ -117,6 +119,9 @@ public class MainActivity extends Activity {
         String enabled = Settings.Secure.getString(getContentResolver(), "enabled_notification_listeners");
         boolean on = enabled != null && enabled.contains(getPackageName());
         status.setText(on ? "Notification access: ON" : "Notification access: OFF");
+        if (on) {
+            NotificationListenerService.requestRebind(new ComponentName(this, NotificationService.class));
+        }
         String l = MsgLog.get(this);
         log.setText(l.isEmpty() ? "No WhatsApp DMs seen yet." : l);
     }

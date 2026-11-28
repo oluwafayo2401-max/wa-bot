@@ -5,6 +5,7 @@ import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.RemoteInput;
+import android.content.ComponentName;
 import android.content.Intent;
 import android.os.Bundle;
 import android.os.Handler;
@@ -35,14 +36,23 @@ public class NotificationService extends NotificationListenerService {
         if (!pkg.equals("com.whatsapp") && !pkg.equals("com.whatsapp.w4b")) return;
 
         Notification n = sbn.getNotification();
-        if ((n.flags & Notification.FLAG_GROUP_SUMMARY) != 0) return;
+        if ((n.flags & Notification.FLAG_GROUP_SUMMARY) != 0) {
+            MsgLog.add(this, "[skip: summary]");
+            return;
+        }
 
         Bundle e = n.extras;
-        if (e.getBoolean("android.isGroupConversation")) return;
+        if (e.getBoolean("android.isGroupConversation")) {
+            MsgLog.add(this, "[skip: group]");
+            return;
+        }
 
         CharSequence title = e.getCharSequence(Notification.EXTRA_TITLE);
         CharSequence text = e.getCharSequence(Notification.EXTRA_TEXT);
-        if (title == null || text == null) return;
+        if (title == null || text == null) {
+            MsgLog.add(this, "[skip: no text]");
+            return;
+        }
 
         final String who = title.toString();
         String msg = text.toString();
@@ -81,6 +91,17 @@ public class NotificationService extends NotificationListenerService {
                 fire(key, who);
             }
         }, delay);
+    }
+
+    @Override
+    public void onListenerConnected() {
+        MsgLog.add(this, "[listener connected]");
+    }
+
+    @Override
+    public void onListenerDisconnected() {
+        MsgLog.add(this, "[listener disconnected, rebinding]");
+        requestRebind(new ComponentName(this, NotificationService.class));
     }
 
     private void fire(String key, String who) {
