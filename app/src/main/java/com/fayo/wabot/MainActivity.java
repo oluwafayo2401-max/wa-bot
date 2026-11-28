@@ -5,6 +5,7 @@ import android.content.Intent;
 import android.os.Build;
 import android.os.Bundle;
 import android.provider.Settings;
+import android.text.InputType;
 import android.view.View;
 import android.widget.Button;
 import android.widget.EditText;
@@ -19,6 +20,7 @@ public class MainActivity extends Activity {
     private EditText contacts;
     private EditText keywords;
     private EditText reply;
+    private EditText delay;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -45,12 +47,18 @@ public class MainActivity extends Activity {
         });
         root.addView(grant);
 
-        root.addView(label("Contacts to auto-reply (comma separated)"));
+        root.addView(label("Contacts: auto-reply after the delay if unread (comma separated)"));
         contacts = new EditText(this);
         contacts.setText(Config.getContacts(this));
         root.addView(contacts);
 
-        root.addView(label("Trigger keywords (comma separated)"));
+        root.addView(label("Away delay (minutes)"));
+        delay = new EditText(this);
+        delay.setInputType(InputType.TYPE_CLASS_NUMBER);
+        delay.setText(String.valueOf(Config.getDelayMinutes(this)));
+        root.addView(delay);
+
+        root.addView(label("Keywords: reply right away from anyone (comma separated)"));
         keywords = new EditText(this);
         keywords.setText(Config.getKeywords(this));
         root.addView(keywords);
@@ -65,7 +73,8 @@ public class MainActivity extends Activity {
         save.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) {
                 Config.save(MainActivity.this, contacts.getText().toString(),
-                        keywords.getText().toString(), reply.getText().toString());
+                        keywords.getText().toString(), reply.getText().toString(),
+                        delay.getText().toString());
                 Toast.makeText(MainActivity.this, "Saved", Toast.LENGTH_SHORT).show();
             }
         });

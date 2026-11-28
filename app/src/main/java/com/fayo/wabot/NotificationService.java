@@ -7,17 +7,26 @@ import android.app.PendingIntent;
 import android.app.RemoteInput;
 import android.content.Intent;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.PowerManager;
 import android.service.notification.NotificationListenerService;
 import android.service.notification.StatusBarNotification;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 public class NotificationService extends NotificationListenerService {
     private static final String CHANNEL = "wabot_replies";
-    private static final long COOLDOWN_MS = 30000;
+    private static final long KEYWORD_COOLDOWN_MS = 30000;
+    private static final long TIMER_COOLDOWN_MS = 30L * 60000L;
+
     private final Map<String, Long> lastReply = new HashMap<>();
+    private final Set<String> pending = new HashSet<>();
+    private final Handler handler = new Handler(Looper.getMainLooper());
     private int notifId = 1000;
 
     @Override
@@ -35,21 +44,63 @@ public class NotificationService extends NotificationListenerService {
         CharSequence text = e.getCharSequence(Notification.EXTRA_TEXT);
         if (title == null || text == null) return;
 
-        String who = title.toString();
+        final String who = title.toString();
         String msg = text.toString();
         if (msg.startsWith(Config.PREFIX)) return;
 
         MsgLog.add(this, who + ": " + msg);
 
-        if (!Config.matches(this, who, msg)) return;
+        boolean keyword = Config.matchesKeyword(this, msg);
+        boolean contact = Config.matchesContact(this, who);
+        if (!keyword && !contact) return;
 
         long now = System.currentTimeMillis();
         Long last = lastReply.get(who);
-        if (last != null && now - last < COOLDOWN_MS) return;
 
+        if (keyword) {
+            // keyword: reply right away
+            if (last != null && now - last < KEYWORD_COOLDOWN_MS) return;
+            replyTo(who, n);
+            return;
+        }
+
+        // allowlisted contact: wait, and only reply if the chat is still unread
+        if (last != null && now - last < TIMER_COOLDOWN_MS) return;
+        final String key = sbn.getKey();
+        if (pending.contains(key)) return;
+        pending.add(key);
+
+        int minutes = Config.getDelayMinutes(this);
+        long delay = minutes * 60000L;
+        PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
+        pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "wabot:timer").acquire(delay + 60000L);
+        MsgLog.add(this, "Timer started for " + who + " (" + minutes + " min)");
+
+        handler.postDelayed(new Runnable() {
+            public void run() {
+                fire(key, who);
+            }
+        }, delay);
+    }
+
+    private void fire(String key, String who) {
+        pending.remove(key);
+        StatusBarNotification[] active = getActiveNotifications();
+        if (active != null) {
+            for (StatusBarNotification s : active) {
+                if (s.getKey().equals(key)) {
+                    replyTo(who, s.getNotification());
+                    return;
+                }
+            }
+        }
+        MsgLog.add(this, "Timer ended for " + who + ": chat already read, no reply");
+    }
+
+    private void replyTo(String who, Notification n) {
         String reply = Config.PREFIX + Config.getReply(this);
         if (sendReply(n, reply)) {
-            lastReply.put(who, now);
+            lastReply.put(who, System.currentTimeMillis());
             MsgLog.add(this, "REPLIED to " + who + ": " + reply);
             notifyUser(who, reply);
         } else {
