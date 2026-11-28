@@ -14,6 +14,21 @@ android {
         versionName '0.1'
     }
 
+    signingConfigs {
+        wabot {
+            storeFile file('wabot.keystore')
+            storePassword 'wabot123'
+            keyAlias 'wabot'
+            keyPassword 'wabot123'
+        }
+    }
+
+    buildTypes {
+        debug {
+            signingConfig signingConfigs.wabot
+        }
+    }
+
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
