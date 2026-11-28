@@ -56,6 +56,10 @@ public class NotificationService extends NotificationListenerService {
 
         final String who = title.toString();
         String msg = text.toString();
+        if (who.trim().equalsIgnoreCase("You")) {
+            MsgLog.add(this, "[skip: your own message]");
+            return;
+        }
         if (msg.startsWith(Config.PREFIX)) return;
 
         MsgLog.add(this, who + ": " + msg);
@@ -106,10 +110,20 @@ public class NotificationService extends NotificationListenerService {
 
     private void fire(String key, String who) {
         pending.remove(key);
+        Long last = lastReply.get(who);
+        if (last != null && System.currentTimeMillis() - last < TIMER_COOLDOWN_MS) {
+            MsgLog.add(this, "Timer ended for " + who + ": already replied, no reply");
+            return;
+        }
         StatusBarNotification[] active = getActiveNotifications();
         if (active != null) {
             for (StatusBarNotification s : active) {
                 if (s.getKey().equals(key)) {
+                    CharSequence t = s.getNotification().extras.getCharSequence(Notification.EXTRA_TITLE);
+                    if (t != null && t.toString().trim().equalsIgnoreCase("You")) {
+                        MsgLog.add(this, "Timer ended for " + who + ": you already replied, no reply");
+                        return;
+                    }
                     replyTo(who, s.getNotification());
                     return;
                 }

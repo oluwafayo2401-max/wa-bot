@@ -2,6 +2,7 @@ package com.fayo.wabot;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import java.util.regex.Pattern;
 
 public class Config {
     public static final String PREFIX = "(auto-reply) ";
@@ -36,10 +37,13 @@ public class Config {
     }
 
     public static boolean matchesKeyword(Context c, String text) {
-        String x = text.toLowerCase();
         for (String s : getKeywords(c).split(",")) {
-            s = s.trim().toLowerCase();
-            if (!s.isEmpty() && x.contains(s)) return true;
+            s = s.trim();
+            if (s.isEmpty()) continue;
+            Pattern p = Pattern.compile(
+                    "(?<![\\p{L}\\p{N}])" + Pattern.quote(s) + "(?![\\p{L}\\p{N}])",
+                    Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
+            if (p.matcher(text).find()) return true;
         }
         return false;
     }
