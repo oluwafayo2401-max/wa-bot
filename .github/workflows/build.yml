@@ -31,4 +31,4 @@ jobs:
         with:
           name: wa-bot-apk
           path: app/build/outputs/apk/debug/*.apk
-          if-no-files-found: erro
+          if-no-files-found: error
