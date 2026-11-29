@@ -12,6 +12,8 @@ import android.service.notification.NotificationListenerService;
 import android.text.InputType;
 import android.view.View;
 import android.widget.Button;
+import android.widget.CheckBox;
+import android.widget.CompoundButton;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -26,6 +28,8 @@ public class MainActivity extends Activity {
     private EditText reply;
     private EditText delay;
     private TextView modelStatus;
+    private TextView testOut;
+    private EditText testMsg;
     private final Handler h = new Handler(Looper.getMainLooper());
     private final Runnable poll = new Runnable() {
         public void run() {
@@ -59,7 +63,7 @@ public class MainActivity extends Activity {
         });
         root.addView(grant);
 
-        root.addView(label("Contacts: auto-reply after the delay if unread (comma separated)"));
+        root.addView(label("Allowlisted contacts: only these get replies (comma separated)"));
         contacts = new EditText(this);
         contacts.setText(Config.getContacts(this));
         root.addView(contacts);
@@ -70,12 +74,12 @@ public class MainActivity extends Activity {
         delay.setText(String.valueOf(Config.getDelayMinutes(this)));
         root.addView(delay);
 
-        root.addView(label("Keywords: reply right away from anyone (comma separated)"));
+        root.addView(label("Keywords: instant reply instead of waiting (comma separated)"));
         keywords = new EditText(this);
         keywords.setText(Config.getKeywords(this));
         root.addView(keywords);
 
-        root.addView(label("Reply text"));
+        root.addView(label("Fixed reply text (used if AI is off or fails)"));
         reply = new EditText(this);
         reply.setText(Config.getReply(this));
         root.addView(reply);
@@ -116,6 +120,49 @@ public class MainActivity extends Activity {
             }
         });
         root.addView(dl);
+
+        CheckBox aiBox = new CheckBox(this);
+        aiBox.setText("Use AI to write replies");
+        aiBox.setChecked(Config.getAi(this));
+        aiBox.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
+            public void onCheckedChanged(CompoundButton b, boolean checked) {
+                Config.setAi(MainActivity.this, checked);
+            }
+        });
+        root.addView(aiBox);
+
+        root.addView(label("Test the AI (type a message as if a friend sent it)"));
+        testMsg = new EditText(this);
+        testMsg.setText("Hey, are you free later today?");
+        root.addView(testMsg);
+
+        Button test = new Button(this);
+        test.setText("Test AI reply");
+        test.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                final String m = testMsg.getText().toString();
+                testOut.setText("Thinking... (the first run loads the model and can take 20+ seconds)");
+                new Thread(new Runnable() {
+                    public void run() {
+                        long t0 = System.currentTimeMillis();
+                        String r = AiReply.generate(MainActivity.this, "Test", m);
+                        double dt = (System.currentTimeMillis() - t0) / 1000.0;
+                        final String res = (r != null ? r : "FAILED: " + AiReply.lastError()) + "\n(" + dt + " s)";
+                        runOnUiThread(new Runnable() {
+                            public void run() {
+                                testOut.setText(res);
+                            }
+                        });
+                    }
+                }).start();
+            }
+        });
+        root.addView(test);
+
+        testOut = new TextView(this);
+        testOut.setTextSize(16);
+        testOut.setPadding(0, 16, 0, 0);
+        root.addView(testOut);
 
         log = new TextView(this);
         log.setTextSize(14);

@@ -17,6 +17,8 @@ public class Config {
     public static String getReply(Context c) {
         return sp(c).getString("reply", "Hi! This is Fayo's assistant bot. Fayo will get back to you soon.");
     }
+    public static boolean getAi(Context c) { return sp(c).getBoolean("ai", true); }
+    public static void setAi(Context c, boolean v) { sp(c).edit().putBoolean("ai", v).apply(); }
     public static int getDelayMinutes(Context c) { return sp(c).getInt("delay", 7); }
 
     public static void save(Context c, String contacts, String keywords, String reply, String delay) {

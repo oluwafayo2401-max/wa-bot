@@ -19,6 +19,8 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 public class NotificationService extends NotificationListenerService {
     private static final String CHANNEL = "wabot_replies";
@@ -27,7 +29,9 @@ public class NotificationService extends NotificationListenerService {
 
     private final Map<String, Long> lastReply = new HashMap<>();
     private final Set<String> pending = new HashSet<>();
+    private final Set<String> inFlight = new HashSet<>();
     private final Handler handler = new Handler(Looper.getMainLooper());
+    private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private int notifId = 1000;
 
     @Override
@@ -55,7 +59,7 @@ public class NotificationService extends NotificationListenerService {
         }
 
         final String who = title.toString();
-        String msg = text.toString();
+        final String msg = text.toString();
         if (who.trim().equalsIgnoreCase("You")) {
             MsgLog.add(this, "[skip: your own message]");
             return;
@@ -64,21 +68,20 @@ public class NotificationService extends NotificationListenerService {
 
         MsgLog.add(this, who + ": " + msg);
 
-        boolean keyword = Config.matchesKeyword(this, msg);
-        boolean contact = Config.matchesContact(this, who);
-        if (!keyword && !contact) return;
+        // only allowlisted contacts ever get a reply
+        if (!Config.matchesContact(this, who)) return;
 
         long now = System.currentTimeMillis();
         Long last = lastReply.get(who);
 
-        if (keyword) {
+        if (Config.matchesKeyword(this, msg)) {
             // keyword: reply right away
             if (last != null && now - last < KEYWORD_COOLDOWN_MS) return;
-            replyTo(who, n);
+            replyTo(who, msg, n);
             return;
         }
 
-        // allowlisted contact: wait, and only reply if the chat is still unread
+        // no keyword: wait, and only reply if the chat is still unread
         if (last != null && now - last < TIMER_COOLDOWN_MS) return;
         final String key = sbn.getKey();
         if (pending.contains(key)) return;
@@ -119,12 +122,14 @@ public class NotificationService extends NotificationListenerService {
         if (active != null) {
             for (StatusBarNotification s : active) {
                 if (s.getKey().equals(key)) {
-                    CharSequence t = s.getNotification().extras.getCharSequence(Notification.EXTRA_TITLE);
+                    Bundle ex = s.getNotification().extras;
+                    CharSequence t = ex.getCharSequence(Notification.EXTRA_TITLE);
                     if (t != null && t.toString().trim().equalsIgnoreCase("You")) {
                         MsgLog.add(this, "Timer ended for " + who + ": you already replied, no reply");
                         return;
                     }
-                    replyTo(who, s.getNotification());
+                    CharSequence x = ex.getCharSequence(Notification.EXTRA_TEXT);
+                    replyTo(who, x == null ? "" : x.toString(), s.getNotification());
                     return;
                 }
             }
@@ -132,15 +137,45 @@ public class NotificationService extends NotificationListenerService {
         MsgLog.add(this, "Timer ended for " + who + ": chat already read, no reply");
     }
 
-    private void replyTo(String who, Notification n) {
-        String reply = Config.PREFIX + Config.getReply(this);
-        if (sendReply(n, reply)) {
-            lastReply.put(who, System.currentTimeMillis());
-            MsgLog.add(this, "REPLIED to " + who + ": " + reply);
-            notifyUser(who, reply);
-        } else {
-            MsgLog.add(this, "FAILED: no reply button on notification from " + who);
-        }
+    // Writes the reply (AI if available, otherwise the fixed text) on a background
+    // thread, then sends it on the main thread.
+    private void replyTo(final String who, final String msg, final Notification n) {
+        if (inFlight.contains(who)) return;
+        inFlight.add(who);
+
+        PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
+        pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "wabot:ai").acquire(120000L);
+
+        worker.execute(new Runnable() {
+            public void run() {
+                String ai = null;
+                long t0 = System.currentTimeMillis();
+                if (Config.getAi(NotificationService.this)) {
+                    ai = AiReply.generate(NotificationService.this, who, msg);
+                }
+                final long took = System.currentTimeMillis() - t0;
+                final boolean usedAi = ai != null;
+                final String body = usedAi ? ai : Config.getReply(NotificationService.this);
+                final String err = AiReply.lastError();
+                final boolean wanted = Config.getAi(NotificationService.this);
+
+                handler.post(new Runnable() {
+                    public void run() {
+                        inFlight.remove(who);
+                        String reply = Config.PREFIX + body;
+                        if (sendReply(n, reply)) {
+                            lastReply.put(who, System.currentTimeMillis());
+                            String how = usedAi ? "AI " + (took / 1000.0) + "s"
+                                    : (wanted ? "fixed text, AI failed: " + err : "fixed text");
+                            MsgLog.add(NotificationService.this, "REPLIED to " + who + " (" + how + "): " + reply);
+                            notifyUser(who, reply);
+                        } else {
+                            MsgLog.add(NotificationService.this, "FAILED: no reply button on notification from " + who);
+                        }
+                    }
+                });
+            }
+        });
     }
 
     private boolean sendReply(Notification n, String reply) {
