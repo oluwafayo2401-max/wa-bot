@@ -25,11 +25,14 @@ import java.util.concurrent.Executors;
 public class NotificationService extends NotificationListenerService {
     private static final String CHANNEL = "wabot_replies";
     private static final long KEYWORD_COOLDOWN_MS = 30000;
-    private static final long TIMER_COOLDOWN_MS = 30L * 60000L;
+    private static final long TIMER_COOLDOWN_MS = 60000L;
+    private static final int MAX_REPLIES_PER_HOUR = 5;
+    private static final String FOLLOWUP_FALLBACK = "Noted, I will pass your message on to Fayo.";
 
     private final Map<String, Long> lastReply = new HashMap<>();
     private final Set<String> pending = new HashSet<>();
     private final Set<String> inFlight = new HashSet<>();
+    private final Map<String, List<Long>> recent = new HashMap<>();
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private int notifId = 1000;
@@ -70,6 +73,7 @@ public class NotificationService extends NotificationListenerService {
 
         // only allowlisted contacts ever get a reply
         if (!Config.matchesContact(this, who)) return;
+        Convo.addThem(this, who, msg);
 
         long now = System.currentTimeMillis();
         Long last = lastReply.get(who);
@@ -144,10 +148,22 @@ public class NotificationService extends NotificationListenerService {
         MsgLog.add(this, "Timer ended for " + who + ": chat already read, no reply");
     }
 
-    // Writes the reply (AI if available, otherwise the fixed text) on a background
+    // Writes the reply (AI if available, otherwise fixed text) on a background
     // thread, then sends it on the main thread.
     private void replyTo(final String who, final String msg, final Notification n) {
         if (inFlight.contains(who)) return;
+
+        long nowMs = System.currentTimeMillis();
+        List<Long> rl = recent.get(who);
+        if (rl == null) {
+            rl = new ArrayList<>();
+            recent.put(who, rl);
+        }
+        while (!rl.isEmpty() && nowMs - rl.get(0) > 3600000L) rl.remove(0);
+        if (rl.size() >= MAX_REPLIES_PER_HOUR) {
+            MsgLog.add(this, "[limit: " + who + " already got " + rl.size() + " replies this hour]");
+            return;
+        }
         inFlight.add(who);
 
         PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
@@ -155,27 +171,37 @@ public class NotificationService extends NotificationListenerService {
 
         worker.execute(new Runnable() {
             public void run() {
+                final boolean intro = Convo.needsIntro(NotificationService.this, who);
+                String[] parts = Convo.split(NotificationService.this, who);
+                final String latest = parts[1].isEmpty() ? msg : parts[1];
+
                 String ai = null;
                 long t0 = System.currentTimeMillis();
-                if (Config.getAi(NotificationService.this)) {
-                    ai = AiReply.generate(NotificationService.this, who, msg);
+                final boolean wanted = Config.getAi(NotificationService.this);
+                if (wanted) {
+                    ai = AiReply.generate(NotificationService.this, intro, parts[0], latest);
                 }
                 final long took = System.currentTimeMillis() - t0;
                 final boolean usedAi = ai != null;
-                final String body = usedAi ? ai : Config.getReply(NotificationService.this);
+                final String body = usedAi ? ai
+                        : (intro ? Config.getReply(NotificationService.this) : FOLLOWUP_FALLBACK);
                 final String err = AiReply.lastError();
-                final boolean wanted = Config.getAi(NotificationService.this);
 
                 handler.post(new Runnable() {
                     public void run() {
                         inFlight.remove(who);
                         String reply = Config.PREFIX + body;
                         if (sendReply(n, reply)) {
-                            lastReply.put(who, System.currentTimeMillis());
+                            long now = System.currentTimeMillis();
+                            lastReply.put(who, now);
+                            List<Long> l = recent.get(who);
+                            if (l != null) l.add(now);
+                            Convo.addYou(NotificationService.this, who, body);
+                            if (intro) Convo.markIntro(NotificationService.this, who);
                             String how = usedAi ? "AI " + (took / 1000.0) + "s"
                                     : (wanted ? "fixed text, AI failed: " + err : "fixed text");
                             MsgLog.add(NotificationService.this, "REPLIED to " + who + " (" + how + "): " + reply);
-                            notifyUser(who, reply);
+                            notifyUser(who, latest, reply);
                         } else {
                             MsgLog.add(NotificationService.this, "FAILED: no reply button on notification from " + who);
                         }
@@ -209,7 +235,7 @@ public class NotificationService extends NotificationListenerService {
         return false;
     }
 
-    private void notifyUser(String who, String reply) {
+    private void notifyUser(String who, String said, String reply) {
         NotificationManager nm = getSystemService(NotificationManager.class);
         if (nm.getNotificationChannel(CHANNEL) == null) {
             nm.createNotificationChannel(new NotificationChannel(CHANNEL, "Bot replies", NotificationManager.IMPORTANCE_DEFAULT));
@@ -217,8 +243,8 @@ public class NotificationService extends NotificationListenerService {
         Notification.Builder b = new Notification.Builder(this, CHANNEL)
                 .setSmallIcon(android.R.drawable.ic_dialog_info)
                 .setContentTitle("Replied to " + who)
-                .setContentText(reply)
-                .setStyle(new Notification.BigTextStyle().bigText(reply));
+                .setContentText("They said: " + said)
+                .setStyle(new Notification.BigTextStyle().bigText("They said: " + said + "\nI replied: " + reply));
         nm.notify(notifId++, b.build());
     }
 }

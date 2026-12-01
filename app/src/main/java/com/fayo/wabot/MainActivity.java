@@ -30,6 +30,7 @@ public class MainActivity extends Activity {
     private TextView modelStatus;
     private TextView testOut;
     private EditText testMsg;
+    private final StringBuilder testHist = new StringBuilder();
     private final Handler h = new Handler(Looper.getMainLooper());
     private final Runnable poll = new Runnable() {
         public void run() {
@@ -136,16 +137,27 @@ public class MainActivity extends Activity {
         testMsg.setText("Hey, are you free later today?");
         root.addView(testMsg);
 
+        final CheckBox followBox = new CheckBox(this);
+        followBox.setText("Test as a follow-up (remembers this test conversation)");
+        root.addView(followBox);
+
         Button test = new Button(this);
         test.setText("Test AI reply");
         test.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) {
                 final String m = testMsg.getText().toString();
+                final boolean follow = followBox.isChecked();
+                if (!follow) testHist.setLength(0);
+                final String older = follow ? Convo.render(testHist.toString()) : "";
                 testOut.setText("Thinking... (the first run loads the model and can take 20+ seconds)");
                 new Thread(new Runnable() {
                     public void run() {
                         long t0 = System.currentTimeMillis();
-                        String r = AiReply.generate(MainActivity.this, "Test", m);
+                        String r = AiReply.generate(MainActivity.this, !follow, older, m);
+                        if (r != null) {
+                            testHist.append("Them: ").append(m.replace("\n", " ").replace("\"", "'")).append("\n");
+                            testHist.append("You: ").append(r.replace("\n", " ")).append("\n");
+                        }
                         double dt = (System.currentTimeMillis() - t0) / 1000.0;
                         final String res = (r != null ? r : "FAILED: " + AiReply.lastError()) + "\n(" + dt + " s)";
                         runOnUiThread(new Runnable() {
