@@ -44,6 +44,14 @@ public class ModelManager {
         }
     }
 
+    public static boolean isBusy(Context c) {
+        long[] p = new long[2];
+        int[] r = new int[1];
+        int st = downloadStatus(c, p, r);
+        return st == DownloadManager.STATUS_RUNNING || st == DownloadManager.STATUS_PENDING
+                || st == DownloadManager.STATUS_PAUSED;
+    }
+
     public static boolean isReady(Context c) {
         long[] p = new long[2];
         int[] r = new int[1];

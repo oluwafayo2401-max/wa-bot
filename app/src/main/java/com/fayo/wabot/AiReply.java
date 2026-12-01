@@ -2,46 +2,54 @@ package com.fayo.wabot;
 
 import android.content.Context;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Random;
+import java.util.Set;
 import java.util.regex.Pattern;
 
 public class AiReply {
     private static boolean loaded = false;
     private static String lastError = "";
 
+    public static final String INTRO_LINE = "Hi, this is Fayo's assistant.";
+
+    public static class Result {
+        public String text = "";
+        public boolean usedAi = false;
+        public String info = "";
+    }
+
     private static final String SYSTEM =
-            "You are the automated WhatsApp assistant of Fayo, who is away right now. You are NOT Fayo.\n"
-            + "Reply with ONE or TWO short, friendly sentences, in the same language as the person's latest message.\n"
-            + "Rules:\n"
-            + "- If the instruction line says [First message], introduce yourself as Fayo's assistant and say Fayo is away and will reply when he is back.\n"
-            + "- If it says [Follow-up], do NOT introduce yourself again. Respond naturally to what they said, using the conversation so far, and say you will pass it on to Fayo when it needs Fayo.\n"
-            + "- Never state personal facts about Fayo (birthday, age, location, schedule, plans, phone number, money, family). If asked, say you can't share that and you will ask Fayo.\n"
-            + "- Never agree to anything, confirm plans or availability, or make promises for Fayo.\n"
-            + "- Never invent facts, dates or times.\n\n"
+            "You are the automated WhatsApp assistant of Fayo, who is away right now. You are NOT Fayo, and you are an AI.\n"
+            + "Write ONE short, natural, friendly reply of at most 2 sentences, in the same language as the person's message.\n"
+            + "Sound like a real person texting. Vary your wording and never repeat your earlier replies.\n"
+            + "Never state personal facts about Fayo (birthday, age, location, schedule, plans, phone number, money, family).\n"
+            + "Never agree to anything, confirm plans or availability, or promise things on Fayo's behalf.\n"
+            + "Never invent facts, dates or times.\n"
+            + "Each message starts with an instruction in [brackets] that says what kind of reply is needed. Follow it.\n\n"
             + "Examples:\n"
-            + "[First message]\n"
+            + "[Greet them back and say Fayo is away and will reply when he is back.]\n"
+            + "Them: \"Hello\"\n"
+            + "Reply: Hey there! Fayo is away at the moment, but he'll get back to you when he's back.\n\n"
+            + "[They want something from Fayo. Say you will pass the request on to him.]\n"
             + "Them: \"Can you send me the notes?\"\n"
-            + "Reply: Hi, this is Fayo's assistant. Fayo is away right now, but I will pass your request on to him.\n\n"
-            + "[Follow-up]\n"
-            + "Conversation so far:\n"
-            + "Them: \"Can you send me the notes?\"\n"
-            + "You: Hi, this is Fayo's assistant. Fayo is away right now, but I will pass your request on to him.\n"
-            + "Them: \"It is for the physics test\"\n"
-            + "Reply: Got it, I will tell Fayo it is for the physics test.\n\n"
-            + "[Follow-up]\n"
-            + "Conversation so far:\n"
-            + "Them: \"Hey\"\n"
-            + "You: Hi, this is Fayo's assistant. Fayo is away right now and will reply when he is back.\n"
-            + "Them: \"When is your birthday?\"\n"
-            + "Reply: I can't share personal details, but I will ask Fayo to get back to you.";
+            + "Reply: Got it, I'll let Fayo know you're after the notes.\n\n"
+            + "[They asked about Fayo's plans or availability. Say you can't speak for Fayo and will ask him to get back to them.]\n"
+            + "Them: \"Are you free tomorrow?\"\n"
+            + "Reply: I can't speak for Fayo's schedule, but I'll ask him to get back to you about that.";
 
     // replies that invent facts or commit Fayo to something are rejected
     private static final Pattern UNSAFE = Pattern.compile(
             "\\d"
             + "|\\b(january|february|march|april|june|july|august|september|october|november|december"
-            + "|monday|tuesday|wednesday|thursday|friday|saturday|sunday|tomorrow|tonight|yesterday"
-            + "|o'clock|yes|sure|definitely|promise|of course|i'm free|i am free)\\b"
-            + "|\\bi can\\b(?!'t)"
-            + "|\\bfayo (will|can|is going to) (come|meet|send|call|bring|be there|pay|give|do)\\b",
+            + "|monday|tuesday|wednesday|thursday|friday|saturday|sunday|tomorrow|tonight|yesterday|o'clock)\\b"
+            + "|\\b(definitely|promise|of course|i'm free|i am free)\\b"
+            + "|(?<!when )(?<!if )\\b(fayo is|he is|he's) (free|available)\\b"
+            + "|\\bi can\\b(?!')(?! (pass|forward|tell|let|note|relay|make sure|ask|inform|notify|take|leave|help|share that))"
+            + "|\\b(fayo|he)( will| can| is going to|'ll) (come|meet|send|call|bring|be there|pay|give|do)\\b"
+            + "|\\bi('ll| will) (come|meet|send|call|bring|pay|give|be there)\\b",
             Pattern.CASE_INSENSITIVE);
 
     public static String lastError() {
@@ -62,15 +70,80 @@ public class AiReply {
             if (!ModelManager.isReady(c)) return;
             if (!ensureLoaded(c)) return;
             Llm.generate(SYSTEM.getBytes(StandardCharsets.UTF_8),
-                    "[First message]\nThem: \"hi\"".getBytes(StandardCharsets.UTF_8), 1);
+                    ("[" + Topic.GREETING.hint(true) + "]\nThem: \"hi\"").getBytes(StandardCharsets.UTF_8), 1);
         } catch (Throwable t) {
             lastError = t.toString();
         }
     }
 
-    // intro = first message from this person; older = earlier conversation; latest = their new message(s).
-    // Returns the AI reply, or null if the model isn't ready, fails, or says something unsafe.
-    public static synchronized String generate(Context c, boolean intro, String older, String latest) {
+    // ---------- small helpers ----------
+
+    private static Set<String> words(String s) {
+        Set<String> out = new HashSet<>();
+        for (String w : s.toLowerCase().replaceAll("[^\\p{L}\\p{N}]+", " ").trim().split(" ")) {
+            if (!w.isEmpty()) out.add(w);
+        }
+        return out;
+    }
+
+    private static boolean tooSimilar(String a, String b) {
+        Set<String> x = words(a);
+        Set<String> y = words(b);
+        if (x.isEmpty() || y.isEmpty()) return false;
+        int inter = 0;
+        for (String w : x) {
+            if (y.contains(w)) inter++;
+        }
+        double jac = inter / (double) (x.size() + y.size() - inter);
+        return jac >= 0.6;
+    }
+
+    private static List<String> lastYou(String older, int n) {
+        List<String> all = new ArrayList<>();
+        for (String l : older.split("\n")) {
+            if (l.startsWith("You: ")) all.add(l.substring(5));
+        }
+        int from = Math.max(0, all.size() - n);
+        return new ArrayList<>(all.subList(from, all.size()));
+    }
+
+    private static String pick(String[] pool, List<String> recent) {
+        List<String> ok = new ArrayList<>();
+        for (String p : pool) {
+            boolean dup = false;
+            for (String r : recent) {
+                if (tooSimilar(p, r)) dup = true;
+            }
+            if (!dup) ok.add(p);
+        }
+        if (ok.isEmpty()) {
+            for (String p : pool) ok.add(p);
+        }
+        return ok.get(new Random().nextInt(ok.size()));
+    }
+
+    // the first reply to someone always says who is writing
+    private static String finish(boolean intro, String body) {
+        if (!intro) return body;
+        String low = body.toLowerCase();
+        if (low.contains("fayo") && low.contains("assistant")) return body;
+        return INTRO_LINE + " " + body;
+    }
+
+    private static String check(String cand, boolean intro, List<String> recent) {
+        if (cand.length() > 300) return "too long: " + cand;
+        if (UNSAFE.matcher(cand).find()) return "unsafe: " + cand;
+        String low = cand.toLowerCase();
+        if (!intro && (low.contains("fayo's assistant") || low.contains("this is fayo"))) {
+            return "introduced itself again: " + cand;
+        }
+        for (String r : recent) {
+            if (tooSimilar(cand, r)) return "repeats an earlier reply: " + cand;
+        }
+        return null;
+    }
+
+    private static String generateOnce(Context c, boolean intro, String older, String latest, Topic topic) {
         try {
             if (!ModelManager.isReady(c)) {
                 lastError = "model not downloaded yet";
@@ -83,12 +156,8 @@ public class AiReply {
             if (latest.length() > 600) latest = latest.substring(0, 600);
 
             StringBuilder u = new StringBuilder();
-            if (intro) {
-                u.append("[First message]\n");
-            } else {
-                u.append("[Follow-up]\n");
-                if (!older.isEmpty()) u.append("Conversation so far:\n").append(older).append("\n");
-            }
+            u.append("[").append(topic.hint(intro)).append("]\n");
+            if (!intro && !older.isEmpty()) u.append("Conversation so far:\n").append(older).append("\n");
             u.append("Them: \"").append(latest.replace("\"", "'")).append("\"");
 
             byte[] out = Llm.generate(SYSTEM.getBytes(StandardCharsets.UTF_8),
@@ -98,22 +167,18 @@ public class AiReply {
                 return null;
             }
             String s = new String(out, StandardCharsets.UTF_8).trim();
+            // the model sometimes carries on writing the conversation: cut that off
+            int cut = s.length();
+            for (String marker : new String[]{"\nThem:", "\nYou:", "\n["}) {
+                int i = s.indexOf(marker);
+                if (i >= 0 && i < cut) cut = i;
+            }
+            s = s.substring(0, cut).trim();
             if (s.toLowerCase().startsWith("reply:")) s = s.substring(6).trim();
+            s = s.replace("\n", " ").trim();
+            if (s.length() > 1 && s.startsWith("\"") && s.endsWith("\"")) s = s.substring(1, s.length() - 1).trim();
             if (s.isEmpty()) {
                 lastError = "empty output";
-                return null;
-            }
-            String low = s.toLowerCase();
-            if (intro && (!low.contains("fayo") || !low.contains("assistant"))) {
-                lastError = "rejected (first message must say it's Fayo's assistant): " + s;
-                return null;
-            }
-            if (!intro && low.contains("assistant")) {
-                lastError = "rejected (introduced itself again): " + s;
-                return null;
-            }
-            if (UNSAFE.matcher(s).find()) {
-                lastError = "rejected (invents facts or commits Fayo): " + s;
                 return null;
             }
             return s;
@@ -121,5 +186,46 @@ public class AiReply {
             lastError = t.toString();
             return null;
         }
+    }
+
+    // Works out the reply. intro = first message from this person; older = earlier conversation;
+    // latest = their new message(s).
+    public static synchronized Result reply(Context c, boolean useAi, boolean intro, String older, String latest) {
+        long t0 = System.currentTimeMillis();
+        Topic topic = Topic.classify(latest);
+        List<String> recent = lastYou(older, 3);
+        Result r = new Result();
+
+        if (topic.isQuick()) {
+            r.text = finish(intro, pick(topic.pool(intro), recent));
+            r.info = "quick reply, " + topic;
+            return r;
+        }
+        if (!useAi) {
+            r.text = intro ? Config.getReply(c) : finish(false, pick(topic.pool(false), recent));
+            r.info = "AI off, " + topic;
+            return r;
+        }
+
+        StringBuilder why = new StringBuilder();
+        for (int attempt = 0; attempt < 2; attempt++) {
+            String cand = generateOnce(c, intro, older, latest, topic);
+            if (cand == null) {
+                why.append(lastError);
+                break;
+            }
+            String bad = check(cand, intro, recent);
+            if (bad == null) {
+                r.text = finish(intro, cand);
+                r.usedAi = true;
+                double secs = (System.currentTimeMillis() - t0) / 1000.0;
+                r.info = "AI " + secs + " s, " + topic + (attempt > 0 ? ", second try" : "");
+                return r;
+            }
+            why.append("rejected ").append(bad).append(" | ");
+        }
+        r.text = finish(intro, pick(topic.pool(intro), recent));
+        r.info = "fallback line, " + topic + ": " + why;
+        return r;
     }
 }

@@ -23,11 +23,13 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 public class NotificationService extends NotificationListenerService {
+    // true while Android has this service connected (resets automatically if the app process dies)
+    public static volatile boolean connected = false;
+
     private static final String CHANNEL = "wabot_replies";
     private static final long KEYWORD_COOLDOWN_MS = 30000;
     private static final long TIMER_COOLDOWN_MS = 60000L;
     private static final int MAX_REPLIES_PER_HOUR = 5;
-    private static final String FOLLOWUP_FALLBACK = "Noted, I will pass your message on to Fayo.";
 
     private final Map<String, Long> lastReply = new HashMap<>();
     private final Set<String> pending = new HashSet<>();
@@ -41,6 +43,8 @@ public class NotificationService extends NotificationListenerService {
     public void onNotificationPosted(StatusBarNotification sbn) {
         String pkg = sbn.getPackageName();
         if (!pkg.equals("com.whatsapp") && !pkg.equals("com.whatsapp.w4b")) return;
+
+        if (!Config.getEnabled(this)) return;
 
         Notification n = sbn.getNotification();
         if ((n.flags & Notification.FLAG_GROUP_SUMMARY) != 0) {
@@ -106,6 +110,7 @@ public class NotificationService extends NotificationListenerService {
 
     @Override
     public void onListenerConnected() {
+        connected = true;
         MsgLog.add(this, "[listener connected]");
         if (Config.getAi(this)) {
             worker.execute(new Runnable() {
@@ -118,6 +123,7 @@ public class NotificationService extends NotificationListenerService {
 
     @Override
     public void onListenerDisconnected() {
+        connected = false;
         MsgLog.add(this, "[listener disconnected, rebinding]");
         requestRebind(new ComponentName(this, NotificationService.class));
     }
@@ -175,17 +181,9 @@ public class NotificationService extends NotificationListenerService {
                 String[] parts = Convo.split(NotificationService.this, who);
                 final String latest = parts[1].isEmpty() ? msg : parts[1];
 
-                String ai = null;
-                long t0 = System.currentTimeMillis();
-                final boolean wanted = Config.getAi(NotificationService.this);
-                if (wanted) {
-                    ai = AiReply.generate(NotificationService.this, intro, parts[0], latest);
-                }
-                final long took = System.currentTimeMillis() - t0;
-                final boolean usedAi = ai != null;
-                final String body = usedAi ? ai
-                        : (intro ? Config.getReply(NotificationService.this) : FOLLOWUP_FALLBACK);
-                final String err = AiReply.lastError();
+                final AiReply.Result res = AiReply.reply(NotificationService.this,
+                        Config.getAi(NotificationService.this), intro, parts[0], latest);
+                final String body = res.text;
 
                 handler.post(new Runnable() {
                     public void run() {
@@ -198,9 +196,8 @@ public class NotificationService extends NotificationListenerService {
                             if (l != null) l.add(now);
                             Convo.addYou(NotificationService.this, who, body);
                             if (intro) Convo.markIntro(NotificationService.this, who);
-                            String how = usedAi ? "AI " + (took / 1000.0) + "s"
-                                    : (wanted ? "fixed text, AI failed: " + err : "fixed text");
-                            MsgLog.add(NotificationService.this, "REPLIED to " + who + " (" + how + "): " + reply);
+                            MsgLog.add(NotificationService.this, "REPLIED to " + who + " (" + res.info + "): " + reply);
+                            ActivityLog.add(NotificationService.this, who, latest, body);
                             notifyUser(who, latest, reply);
                         } else {
                             MsgLog.add(NotificationService.this, "FAILED: no reply button on notification from " + who);
