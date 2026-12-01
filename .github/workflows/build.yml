@@ -2,11 +2,27 @@ name: Build APK
 on:
   push:
   workflow_dispatch:
+permissions:
+  contents: write
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Apply uploaded update zips
+        run: |
+          ls wa-bot-v*.zip 2>/dev/null | sort -V | while IFS= read -r z; do
+            echo "Applying $z"
+            unzip -o -q "$z"
+            git rm -q -- "$z"
+          done
+          if [ -n "$(git status --porcelain)" ]; then
+            git config user.name "github-actions"
+            git config user.email "github-actions@users.noreply.github.com"
+            git add -A
+            git commit -q -m "Apply uploaded update zips"
+            git push
+          fi
       - name: Fetch llama.cpp (pinned version)
         run: |
           mkdir -p app/src/main/cpp/llama.cpp
