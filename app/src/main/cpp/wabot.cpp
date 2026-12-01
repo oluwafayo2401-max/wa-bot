@@ -17,6 +17,7 @@
 static llama_model *g_model = nullptr;
 static llama_context *g_ctx = nullptr;
 static common_chat_templates_ptr g_tmpl;
+static std::vector<llama_token> g_cached; // tokens currently held in the KV cache (prompt part)
 
 constexpr int CTX_SIZE = 2048;
 constexpr int BATCH_SIZE = 512;
@@ -112,16 +113,26 @@ Java_com_fayo_wabot_Llm_generate(JNIEnv *env, jclass, jbyteArray jsys, jbyteArra
     m2.content = user;
     prompt += common_chat_format_single(g_tmpl.get(), msgs, m2, true, false);
 
-    llama_memory_clear(llama_get_memory(g_ctx), false);
-
     std::vector<llama_token> toks = common_tokenize(g_ctx, prompt, true, true);
     if (toks.empty() || (int) toks.size() > MAX_PROMPT_TOKENS) {
         LOGE("bad prompt size %d", (int) toks.size());
         return nullptr;
     }
 
+    // reuse the part of the prompt (the long system message) that is already in the KV cache
+    int common = 0;
+    while (common < (int) g_cached.size() && common < (int) toks.size() && g_cached[common] == toks[common]) common++;
+    if (common >= (int) toks.size()) common = (int) toks.size() - 1;
+    llama_memory_t mem = llama_get_memory(g_ctx);
+    if (common <= 0 || !llama_memory_seq_rm(mem, 0, common, -1)) {
+        llama_memory_clear(mem, false);
+        common = 0;
+    }
+    g_cached.clear();
+    LOGI("prompt %d tokens, %d reused from cache", (int) toks.size(), common);
+
     common_batch batch(g_ctx);
-    for (int i = 0; i < (int) toks.size(); i += BATCH_SIZE) {
+    for (int i = common; i < (int) toks.size(); i += BATCH_SIZE) {
         const int n = std::min((int) toks.size() - i, BATCH_SIZE);
         batch.clear();
         for (int j = 0; j < n; j++) {
@@ -130,9 +141,11 @@ Java_com_fayo_wabot_Llm_generate(JNIEnv *env, jclass, jbyteArray jsys, jbyteArra
         }
         if (llama_process(g_ctx, LLAMA_PROCESS_TYPE_DECODE, batch.get()) != 0) {
             LOGE("prompt decode failed");
+            llama_memory_clear(mem, false);
             return nullptr;
         }
     }
+    g_cached = toks;
 
     common_params_sampling sparams;
     sparams.temp = 0.7f;

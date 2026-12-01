@@ -103,6 +103,13 @@ public class NotificationService extends NotificationListenerService {
     @Override
     public void onListenerConnected() {
         MsgLog.add(this, "[listener connected]");
+        if (Config.getAi(this)) {
+            worker.execute(new Runnable() {
+                public void run() {
+                    AiReply.warmUp(NotificationService.this);
+                }
+            });
+        }
     }
 
     @Override

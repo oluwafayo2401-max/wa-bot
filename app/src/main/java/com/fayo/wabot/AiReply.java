@@ -31,6 +31,23 @@ public class AiReply {
         return lastError;
     }
 
+    // Loads the model and processes the system prompt once, so the first real reply is fast.
+    public static synchronized void warmUp(Context c) {
+        try {
+            if (!ModelManager.isReady(c)) return;
+            if (!loaded) {
+                boolean ok = Llm.load(c.getApplicationInfo().nativeLibraryDir,
+                        ModelManager.file(c).getAbsolutePath());
+                if (!ok) return;
+                loaded = true;
+            }
+            Llm.generate(SYSTEM.getBytes(StandardCharsets.UTF_8),
+                    "Message: \"hi\"".getBytes(StandardCharsets.UTF_8), 1);
+        } catch (Throwable t) {
+            lastError = t.toString();
+        }
+    }
+
     // Returns the AI reply, or null if the model isn't ready, fails, or says something unsafe.
     public static synchronized String generate(Context c, String who, String msg) {
         try {
