@@ -2,6 +2,8 @@ package com.fayo.wabot;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.regex.Pattern;
 
 public class Config {
@@ -12,7 +14,7 @@ public class Config {
         return c.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
     }
 
-    public static String getContacts(Context c) { return sp(c).getString("contacts", "Caleb"); }
+    public static String getContacts(Context c) { return sp(c).getString("contacts", ""); }
     public static String getKeywords(Context c) { return sp(c).getString("keywords", "hello bot"); }
     public static String getReply(Context c) {
         return sp(c).getString("reply", "Hi! This is Fayo's assistant bot. Fayo will get back to you soon.");
@@ -31,11 +33,40 @@ public class Config {
                 .putString("reply", reply).putInt("delay", d).apply();
     }
 
+    // saved as one name per line (a trailing newline marks the new format); older saves were comma separated
+    public static List<String> getContactList(Context c) {
+        String raw = sp(c).getString("contacts", "");
+        String[] parts = raw.contains("\n") ? raw.split("\n") : raw.split(",");
+        List<String> out = new ArrayList<>();
+        for (String p : parts) {
+            p = p.trim();
+            if (!p.isEmpty() && !out.contains(p)) out.add(p);
+        }
+        return out;
+    }
+
+    public static void setContactList(Context c, List<String> list) {
+        StringBuilder sb = new StringBuilder();
+        for (String n : list) sb.append(n.trim()).append("\n");
+        sp(c).edit().putString("contacts", sb.toString()).apply();
+    }
+
+    public static void setKeywords(Context c, String v) { sp(c).edit().putString("keywords", v).apply(); }
+    public static void setReply(Context c, String v) { sp(c).edit().putString("reply", v).apply(); }
+    public static void setDelayMinutes(Context c, String v) {
+        int d = 7;
+        try { d = Integer.parseInt(v.trim()); } catch (Exception e) { }
+        if (d < 1) d = 1;
+        sp(c).edit().putInt("delay", d).apply();
+    }
+
+    // a listed name matches a WhatsApp title when it appears there as whole words
     public static boolean matchesContact(Context c, String title) {
-        String t = title.toLowerCase();
-        for (String s : getContacts(c).split(",")) {
-            s = s.trim().toLowerCase();
-            if (!s.isEmpty() && t.contains(s)) return true;
+        for (String name : getContactList(c)) {
+            Pattern p = Pattern.compile(
+                    "(?<![\\p{L}\\p{N}])" + Pattern.quote(name) + "(?![\\p{L}\\p{N}])",
+                    Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
+            if (p.matcher(title).find()) return true;
         }
         return false;
     }

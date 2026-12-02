@@ -119,7 +119,7 @@ public class MainActivity extends Activity {
     @Override
     public boolean onCreateOptionsMenu(Menu menu) {
         MenuItem item = menu.add(0, 1, 0, "Settings");
-        item.setIcon(android.R.drawable.ic_menu_preferences);
+        item.setIcon(R.drawable.ic_settings);
         item.setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS);
         return true;
     }
