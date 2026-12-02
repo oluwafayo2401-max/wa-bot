@@ -52,7 +52,7 @@ public class TestActivity extends Activity {
                 new Thread(new Runnable() {
                     public void run() {
                         long t0 = System.currentTimeMillis();
-                        AiReply.Result r = AiReply.reply(TestActivity.this, true, !follow, older, m);
+                        AiReply.Result r = AiReply.reply(TestActivity.this, true, !follow, older, m, "");
                         double dt = (System.currentTimeMillis() - t0) / 1000.0;
                         testHist.append("Them: ").append(m.replace("\n", " ").replace("\"", "'")).append("\n");
                         testHist.append("You: ").append(r.text.replace("\n", " ")).append("\n");

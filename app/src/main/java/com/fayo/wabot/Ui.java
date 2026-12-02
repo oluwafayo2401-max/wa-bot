@@ -5,6 +5,7 @@ import android.app.AlertDialog;
 import android.content.Context;
 import android.content.DialogInterface;
 import android.graphics.Color;
+import android.graphics.drawable.GradientDrawable;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
@@ -67,6 +68,48 @@ public class Ui {
 
         row.setTag(sub);
         return row;
+    }
+
+    public static TextView section(Context c, String title) {
+        TextView t = new TextView(c);
+        t.setText(title);
+        t.setTextSize(12);
+        t.setAllCaps(true);
+        t.setLetterSpacing(0.08f);
+        t.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        t.setTextColor(Color.GRAY);
+        t.setPadding(dp(c, 32), dp(c, 20), dp(c, 16), dp(c, 6));
+        return t;
+    }
+
+    public static void roundBackground(View v, int radiusDp, int color) {
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(color);
+        g.setCornerRadius(dp(v.getContext(), radiusDp));
+        v.setBackground(g);
+    }
+
+    // a rounded, softly tinted container that works on light and dark themes
+    public static LinearLayout card(Context c) {
+        LinearLayout card = new LinearLayout(c);
+        card.setOrientation(LinearLayout.VERTICAL);
+        roundBackground(card, 16, Color.argb(28, 128, 128, 128));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        lp.leftMargin = dp(c, 16);
+        lp.rightMargin = dp(c, 16);
+        card.setLayoutParams(lp);
+        return card;
+    }
+
+    public static View divider(Context c) {
+        View v = new View(c);
+        v.setBackgroundColor(Color.argb(40, 128, 128, 128));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 1);
+        lp.leftMargin = dp(c, 72);
+        v.setLayoutParams(lp);
+        return v;
     }
 
     public static Switch addSwitch(Context c, LinearLayout row, boolean checked, CompoundButton.OnCheckedChangeListener l) {

@@ -2,6 +2,8 @@ package com.fayo.wabot;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import java.util.ArrayList;
+import java.util.List;
 
 // Remembers the recent conversation with each contact, so the AI can answer
 // follow-ups naturally and only introduce itself the first time.
@@ -56,6 +58,20 @@ public class Convo {
 
     public static synchronized void addYou(Context c, String who, String reply) {
         add(c, who, "You: " + clean(reply));
+    }
+
+    public static synchronized List<String> lines(Context c, String who) {
+        List<String> out = new ArrayList<>();
+        String raw = sp(c).getString("h:" + key(who), "");
+        if (raw.isEmpty()) return out;
+        for (String l : raw.split("\n")) {
+            if (!l.trim().isEmpty()) out.add(l);
+        }
+        return out;
+    }
+
+    public static synchronized void forget(Context c, String who) {
+        sp(c).edit().remove("h:" + key(who)).remove("intro:" + key(who)).apply();
     }
 
     // Returns {older conversation (already answered), their latest unanswered messages}

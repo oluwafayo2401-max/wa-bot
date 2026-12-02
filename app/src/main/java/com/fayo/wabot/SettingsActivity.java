@@ -4,6 +4,7 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.DialogInterface;
 import android.content.Intent;
+import android.graphics.Color;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
@@ -15,10 +16,13 @@ import android.view.View;
 import android.widget.CompoundButton;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
+import android.widget.TextView;
 import android.widget.Toast;
+import java.util.List;
 
 public class SettingsActivity extends Activity {
     private LinearLayout contactsRow;
+    private LinearLayout faces;
     private LinearLayout delayRow;
     private LinearLayout keywordsRow;
     private LinearLayout firstRow;
@@ -37,6 +41,11 @@ public class SettingsActivity extends Activity {
         return s.length() <= n ? s : s.substring(0, n - 1) + "\u2026";
     }
 
+    private void add(LinearLayout card, View row) {
+        if (card.getChildCount() > 0) card.addView(Ui.divider(this));
+        card.addView(row);
+    }
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -44,45 +53,43 @@ public class SettingsActivity extends Activity {
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(0, Ui.dp(this, 8), 0, Ui.dp(this, 24));
+        root.setPadding(0, Ui.dp(this, 4), 0, Ui.dp(this, 32));
 
+        // ---- who ----
+        root.addView(Ui.section(this, "Who gets replies"));
+        LinearLayout who = Ui.card(this);
         contactsRow = Ui.row(this, R.drawable.ic_person, "Contacts", "", new View.OnClickListener() {
             public void onClick(View v) {
                 startActivity(new Intent(SettingsActivity.this, ContactsActivity.class));
             }
         });
-        root.addView(contactsRow);
+        faces = new LinearLayout(this);
+        faces.setOrientation(LinearLayout.HORIZONTAL);
+        faces.setPadding(0, Ui.dp(this, 8), 0, 0);
+        ((LinearLayout) contactsRow.getChildAt(1)).addView(faces);
+        add(who, contactsRow);
+        root.addView(who);
 
+        // ---- when ----
+        root.addView(Ui.section(this, "When it replies"));
+        LinearLayout when = Ui.card(this);
         delayRow = Ui.row(this, R.drawable.ic_clock, "Reply delay", "", new View.OnClickListener() {
             public void onClick(View v) {
-                Ui.promptText(SettingsActivity.this, "Reply delay",
-                        "Minutes to wait before replying if you haven't opened the chat.",
-                        String.valueOf(Config.getDelayMinutes(SettingsActivity.this)), InputType.TYPE_CLASS_NUMBER,
-                        new Ui.TextCallback() {
-                            public void onText(String value) {
-                                Config.setDelayMinutes(SettingsActivity.this, value);
-                                refresh();
-                            }
-                        });
+                chooseDelay();
             }
         });
-        root.addView(delayRow);
-
+        add(when, delayRow);
         keywordsRow = Ui.row(this, R.drawable.ic_bolt, "Instant-reply words", "", new View.OnClickListener() {
             public void onClick(View v) {
-                Ui.promptText(SettingsActivity.this, "Instant-reply words",
-                        "If a message from someone on your list contains one of these, the bot replies right away. Separate words with commas.",
-                        Config.getKeywords(SettingsActivity.this), InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE,
-                        new Ui.TextCallback() {
-                            public void onText(String value) {
-                                Config.setKeywords(SettingsActivity.this, value);
-                                refresh();
-                            }
-                        });
+                startActivity(new Intent(SettingsActivity.this, KeywordsActivity.class));
             }
         });
-        root.addView(keywordsRow);
+        add(when, keywordsRow);
+        root.addView(when);
 
+        // ---- what it says ----
+        root.addView(Ui.section(this, "What it says"));
+        LinearLayout says = Ui.card(this);
         LinearLayout aiRow = Ui.row(this, R.drawable.ic_sparkle, "AI-written replies",
                 "Uses the model on your phone", null);
         Ui.addSwitch(this, aiRow, Config.getAi(this), new CompoundButton.OnCheckedChangeListener() {
@@ -90,8 +97,7 @@ public class SettingsActivity extends Activity {
                 Config.setAi(SettingsActivity.this, checked);
             }
         });
-        root.addView(aiRow);
-
+        add(says, aiRow);
         firstRow = Ui.row(this, R.drawable.ic_chat, "First-message text", "", new View.OnClickListener() {
             public void onClick(View v) {
                 Ui.promptText(SettingsActivity.this, "First-message text",
@@ -105,8 +111,12 @@ public class SettingsActivity extends Activity {
                         });
             }
         });
-        root.addView(firstRow);
+        add(says, firstRow);
+        root.addView(says);
 
+        // ---- the AI ----
+        root.addView(Ui.section(this, "The AI"));
+        LinearLayout ai = Ui.card(this);
         modelRow = Ui.row(this, R.drawable.ic_download, "AI model", "", new View.OnClickListener() {
             public void onClick(View v) {
                 if (ModelManager.isReady(SettingsActivity.this)) {
@@ -127,16 +137,26 @@ public class SettingsActivity extends Activity {
                 }
             }
         });
-        root.addView(modelRow);
-
-        root.addView(Ui.row(this, R.drawable.ic_flask, "Test the AI", "Try a message and see the reply",
+        add(ai, modelRow);
+        add(ai, Ui.row(this, R.drawable.ic_flask, "Test the AI", "Try a message and see the reply",
                 new View.OnClickListener() {
                     public void onClick(View v) {
                         startActivity(new Intent(SettingsActivity.this, TestActivity.class));
                     }
                 }));
+        root.addView(ai);
 
-        root.addView(Ui.row(this, R.drawable.ic_battery, "Keep the bot running",
+        // ---- reliability ----
+        root.addView(Ui.section(this, "Reliability"));
+        LinearLayout rel = Ui.card(this);
+        add(rel, Ui.row(this, R.drawable.ic_bolt, "Reconnect the bot",
+                "Use this if the home screen says it is not connected", new View.OnClickListener() {
+                    public void onClick(View v) {
+                        Reconnect.now(SettingsActivity.this);
+                        Toast.makeText(SettingsActivity.this, "Reconnecting...", Toast.LENGTH_SHORT).show();
+                    }
+                }));
+        add(rel, Ui.row(this, R.drawable.ic_battery, "Keep the bot running",
                 "Battery and autostart settings", new View.OnClickListener() {
                     public void onClick(View v) {
                         new AlertDialog.Builder(SettingsActivity.this)
@@ -162,25 +182,79 @@ public class SettingsActivity extends Activity {
                                 .show();
                     }
                 }));
+        root.addView(rel);
 
-        root.addView(Ui.row(this, R.drawable.ic_log, "Debug log", "What the bot has been doing",
+        // ---- advanced ----
+        root.addView(Ui.section(this, "Advanced"));
+        LinearLayout adv = Ui.card(this);
+        add(adv, Ui.row(this, R.drawable.ic_log, "Debug log", "What the bot has been doing",
                 new View.OnClickListener() {
                     public void onClick(View v) {
                         startActivity(new Intent(SettingsActivity.this, LogActivity.class));
                     }
                 }));
+        root.addView(adv);
 
         ScrollView sv = new ScrollView(this);
         sv.addView(root);
         setContentView(sv);
     }
 
+    private void chooseDelay() {
+        final int[] opts = {1, 3, 5, 7, 10, 15, 30};
+        String[] labels = {"1 minute", "3 minutes", "5 minutes", "7 minutes", "10 minutes", "15 minutes", "30 minutes", "Custom..."};
+        new AlertDialog.Builder(this)
+                .setTitle("Reply delay")
+                .setItems(labels, new DialogInterface.OnClickListener() {
+                    public void onClick(DialogInterface d, int which) {
+                        if (which < opts.length) {
+                            Config.setDelayMinutes(SettingsActivity.this, String.valueOf(opts[which]));
+                            refresh();
+                        } else {
+                            Ui.promptText(SettingsActivity.this, "Reply delay",
+                                    "Minutes to wait before replying if you haven't opened the chat.",
+                                    String.valueOf(Config.getDelayMinutes(SettingsActivity.this)), InputType.TYPE_CLASS_NUMBER,
+                                    new Ui.TextCallback() {
+                                        public void onText(String value) {
+                                            Config.setDelayMinutes(SettingsActivity.this, value);
+                                            refresh();
+                                        }
+                                    });
+                        }
+                    }
+                })
+                .show();
+    }
+
     private void refresh() {
-        int n = Config.getContactList(this).size();
-        Ui.setSub(contactsRow, n == 0 ? "Nobody picked yet" : n + (n == 1 ? " person picked" : " people picked"));
+        List<String> people = Config.getContactList(this);
+        int n = people.size();
+        Ui.setSub(contactsRow, n == 0 ? "Nobody picked yet" : n + (n == 1 ? " person" : " people")
+                + " \u00B7 long-press one for their own rules");
+        faces.removeAllViews();
+        int shown = Math.min(n, 6);
+        for (int i = 0; i < shown; i++) {
+            View av = Avatar.create(this, people.get(i), 32);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(Ui.dp(this, 32), Ui.dp(this, 32));
+            if (i > 0) lp.leftMargin = Ui.dp(this, -8);
+            faces.addView(av, lp);
+        }
+        if (n > shown) {
+            TextView more = new TextView(this);
+            more.setText("  +" + (n - shown));
+            more.setTextColor(Color.GRAY);
+            faces.addView(more);
+        }
+        faces.setVisibility(n == 0 ? View.GONE : View.VISIBLE);
+
         int d = Config.getDelayMinutes(this);
         Ui.setSub(delayRow, "Wait " + d + (d == 1 ? " minute" : " minutes") + " if the chat is unread");
-        Ui.setSub(keywordsRow, shorten(Config.getKeywords(this), 48));
+        int words = 0;
+        for (String w : Config.getKeywords(this).split(",")) {
+            if (!w.trim().isEmpty()) words++;
+        }
+        Ui.setSub(keywordsRow, words + (words == 1 ? " word" : " words") + " \u00B7 "
+                + shorten(Config.getKeywords(this), 36));
         Ui.setSub(firstRow, shorten(Config.getReply(this), 48));
     }
 

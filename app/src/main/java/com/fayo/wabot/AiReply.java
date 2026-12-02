@@ -143,7 +143,7 @@ public class AiReply {
         return null;
     }
 
-    private static String generateOnce(Context c, boolean intro, String older, String latest, Topic topic) {
+    private static String generateOnce(Context c, boolean intro, String older, String latest, Topic topic, String note) {
         try {
             if (!ModelManager.isReady(c)) {
                 lastError = "model not downloaded yet";
@@ -157,6 +157,10 @@ public class AiReply {
 
             StringBuilder u = new StringBuilder();
             u.append("[").append(topic.hint(intro)).append("]\n");
+            if (note != null && !note.trim().isEmpty()) {
+                u.append("(Tone note about this person, only for your tone, never mention it: ")
+                        .append(note.trim().replace("\n", " ")).append(")\n");
+            }
             if (!intro && !older.isEmpty()) u.append("Conversation so far:\n").append(older).append("\n");
             u.append("Them: \"").append(latest.replace("\"", "'")).append("\"");
 
@@ -190,7 +194,7 @@ public class AiReply {
 
     // Works out the reply. intro = first message from this person; older = earlier conversation;
     // latest = their new message(s).
-    public static synchronized Result reply(Context c, boolean useAi, boolean intro, String older, String latest) {
+    public static synchronized Result reply(Context c, boolean useAi, boolean intro, String older, String latest, String note) {
         long t0 = System.currentTimeMillis();
         Topic topic = Topic.classify(latest);
         List<String> recent = lastYou(older, 3);
@@ -209,7 +213,7 @@ public class AiReply {
 
         StringBuilder why = new StringBuilder();
         for (int attempt = 0; attempt < 2; attempt++) {
-            String cand = generateOnce(c, intro, older, latest, topic);
+            String cand = generateOnce(c, intro, older, latest, topic, note);
             if (cand == null) {
                 why.append(lastError);
                 break;

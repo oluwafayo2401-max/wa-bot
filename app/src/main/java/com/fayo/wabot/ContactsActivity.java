@@ -2,6 +2,7 @@ package com.fayo.wabot;
 
 import android.Manifest;
 import android.app.Activity;
+import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.database.Cursor;
 import android.graphics.Color;
@@ -9,15 +10,19 @@ import android.os.Bundle;
 import android.provider.ContactsContract;
 import android.text.Editable;
 import android.text.TextWatcher;
+import android.view.Gravity;
 import android.view.MenuItem;
 import android.view.View;
+import android.view.ViewGroup;
 import android.widget.AdapterView;
 import android.widget.ArrayAdapter;
 import android.widget.Button;
+import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ListView;
 import android.widget.TextView;
+import android.widget.Toast;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
@@ -26,8 +31,9 @@ import java.util.List;
 import java.util.Set;
 
 // Pick who the bot replies to from your phone's contacts. Ticking saves straight away.
+// Long-press a ticked person for their own rules.
 public class ContactsActivity extends Activity {
-    private final List<String> all = new ArrayList<>();      // everything that can be shown
+    private final List<String> all = new ArrayList<>();
     private final Set<String> selected = new LinkedHashSet<>();
     private final List<String> shown = new ArrayList<>();
     private ArrayAdapter<String> adapter;
@@ -48,7 +54,7 @@ public class ContactsActivity extends Activity {
         root.setPadding(pad, Ui.dp(this, 8), pad, 0);
 
         TextView hint = new TextView(this);
-        hint.setText("Tick the people the bot should reply to.");
+        hint.setText("Tick the people the bot should reply to. Long-press a ticked person for their own rules.");
         hint.setTextColor(Color.GRAY);
         root.addView(hint);
 
@@ -78,16 +84,71 @@ public class ContactsActivity extends Activity {
         msg.setVisibility(View.GONE);
         root.addView(msg);
 
-        adapter = new ArrayAdapter<>(this, android.R.layout.simple_list_item_multiple_choice, shown);
+        adapter = new ArrayAdapter<String>(this, 0, shown) {
+            @Override
+            public View getView(int pos, View convert, ViewGroup parent) {
+                String name = getItem(pos);
+                LinearLayout row = new LinearLayout(getContext());
+                row.setOrientation(LinearLayout.HORIZONTAL);
+                row.setGravity(Gravity.CENTER_VERTICAL);
+                row.setPadding(0, Ui.dp(getContext(), 8), 0, Ui.dp(getContext(), 8));
+
+                View av = Avatar.create(getContext(), name, 40);
+                LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(Ui.dp(getContext(), 40), Ui.dp(getContext(), 40));
+                alp.rightMargin = Ui.dp(getContext(), 14);
+                row.addView(av, alp);
+
+                LinearLayout texts = new LinearLayout(getContext());
+                texts.setOrientation(LinearLayout.VERTICAL);
+                TextView t = new TextView(getContext());
+                t.setText(name);
+                t.setTextSize(16);
+                texts.addView(t);
+                if (selected.contains(name)) {
+                    String tag = null;
+                    if (People.isPaused(getContext(), name)) tag = "Paused";
+                    else if (People.getMode(getContext(), name) == People.INSTANT) tag = "Always instant";
+                    else if (People.getMode(getContext(), name) == People.NEVER) tag = "Never auto-reply";
+                    if (tag != null) {
+                        TextView sub = new TextView(getContext());
+                        sub.setText(tag);
+                        sub.setTextSize(12);
+                        sub.setTextColor(Color.parseColor("#EF6C00"));
+                        texts.addView(sub);
+                    }
+                }
+                row.addView(texts, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+
+                CheckBox cb = new CheckBox(getContext());
+                cb.setChecked(selected.contains(name));
+                cb.setClickable(false);
+                cb.setFocusable(false);
+                row.addView(cb);
+                return row;
+            }
+        };
         lv = new ListView(this);
-        lv.setChoiceMode(ListView.CHOICE_MODE_MULTIPLE);
         lv.setAdapter(adapter);
         lv.setOnItemClickListener(new AdapterView.OnItemClickListener() {
             public void onItemClick(AdapterView<?> p, View v, int pos, long id) {
                 String name = shown.get(pos);
-                if (lv.isItemChecked(pos)) selected.add(name);
-                else selected.remove(name);
+                if (selected.contains(name)) selected.remove(name);
+                else selected.add(name);
                 save();
+                adapter.notifyDataSetChanged();
+            }
+        });
+        lv.setOnItemLongClickListener(new AdapterView.OnItemLongClickListener() {
+            public boolean onItemLongClick(AdapterView<?> p, View v, int pos, long id) {
+                String name = shown.get(pos);
+                if (!selected.contains(name)) {
+                    Toast.makeText(ContactsActivity.this, "Tick " + name + " first", Toast.LENGTH_SHORT).show();
+                    return true;
+                }
+                Intent i = new Intent(ContactsActivity.this, PersonActivity.class);
+                i.putExtra("name", name);
+                startActivity(i);
+                return true;
             }
         });
         root.addView(lv, new LinearLayout.LayoutParams(
@@ -109,9 +170,15 @@ public class ContactsActivity extends Activity {
         if (checkSelfPermission(Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED) {
             loadContacts();
         } else {
-            showAllSelectedOnly();
+            showSelectedOnly();
             requestPermissions(new String[]{Manifest.permission.READ_CONTACTS}, 7);
         }
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        adapter.notifyDataSetChanged(); // rules may have changed on the person screen
     }
 
     @Override
@@ -129,20 +196,20 @@ public class ContactsActivity extends Activity {
         Config.setContactList(this, new ArrayList<>(selected));
     }
 
-    private void showAllSelectedOnly() {
-        all.clear();
-        List<String> sel = new ArrayList<>(selected);
-        sortNames(sel);
-        all.addAll(sel);
-        applyFilter();
-    }
-
     private void sortNames(List<String> l) {
         Collections.sort(l, new Comparator<String>() {
             public int compare(String a, String b) {
                 return a.compareToIgnoreCase(b);
             }
         });
+    }
+
+    private void showSelectedOnly() {
+        all.clear();
+        List<String> sel = new ArrayList<>(selected);
+        sortNames(sel);
+        all.addAll(sel);
+        applyFilter();
     }
 
     private void loadContacts() {
@@ -162,14 +229,13 @@ public class ContactsActivity extends Activity {
                         }
                     }
                 } catch (Exception e) {
-                    // fall through with whatever was read
+                    // use whatever was read
                 } finally {
                     if (c != null) c.close();
                 }
                 runOnUiThread(new Runnable() {
                     public void run() {
                         all.clear();
-                        // ticked people first, then everyone else
                         List<String> sel = new ArrayList<>(selected);
                         sortNames(sel);
                         all.addAll(sel);
@@ -191,9 +257,6 @@ public class ContactsActivity extends Activity {
             if (q.isEmpty() || n.toLowerCase().contains(q)) shown.add(n);
         }
         adapter.notifyDataSetChanged();
-        for (int i = 0; i < shown.size(); i++) {
-            lv.setItemChecked(i, selected.contains(shown.get(i)));
-        }
     }
 
     private void addByHand() {

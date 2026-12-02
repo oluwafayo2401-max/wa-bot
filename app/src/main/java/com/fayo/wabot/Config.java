@@ -60,15 +60,19 @@ public class Config {
         sp(c).edit().putInt("delay", d).apply();
     }
 
-    // a listed name matches a WhatsApp title when it appears there as whole words
-    public static boolean matchesContact(Context c, String title) {
+    // returns the listed name that this WhatsApp title belongs to (whole-word match), or null
+    public static String matchedContact(Context c, String title) {
         for (String name : getContactList(c)) {
             Pattern p = Pattern.compile(
                     "(?<![\\p{L}\\p{N}])" + Pattern.quote(name) + "(?![\\p{L}\\p{N}])",
                     Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
-            if (p.matcher(title).find()) return true;
+            if (p.matcher(title).find()) return name;
         }
-        return false;
+        return null;
+    }
+
+    public static boolean matchesContact(Context c, String title) {
+        return matchedContact(c, title) != null;
     }
 
     public static boolean matchesKeyword(Context c, String text) {

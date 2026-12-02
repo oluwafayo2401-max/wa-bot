@@ -30,11 +30,13 @@ public class NotificationService extends NotificationListenerService {
     private static final long KEYWORD_COOLDOWN_MS = 30000;
     private static final long TIMER_COOLDOWN_MS = 60000L;
     private static final int MAX_REPLIES_PER_HOUR = 5;
+    private static final long MANUAL_PAUSE_MS = 30L * 60000L;
 
     private final Map<String, Long> lastReply = new HashMap<>();
     private final Set<String> pending = new HashSet<>();
     private final Set<String> inFlight = new HashSet<>();
     private final Map<String, List<Long>> recent = new HashMap<>();
+    private final Map<String, String> keyToWho = new HashMap<>();
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private int notifId = 1000;
@@ -65,24 +67,46 @@ public class NotificationService extends NotificationListenerService {
             return;
         }
 
-        final String who = title.toString();
+        final String rawWho = title.toString();
         final String msg = text.toString();
-        if (who.trim().equalsIgnoreCase("You")) {
+        if (rawWho.trim().equalsIgnoreCase("You")) {
+            // you typed a reply yourself: remember it and leave this person alone for a while
+            if (!msg.startsWith(Config.PREFIX)) {
+                String person = keyToWho.get(sbn.getKey());
+                if (person != null) {
+                    Convo.addYou(this, person, msg);
+                    People.pauseFor(this, person, MANUAL_PAUSE_MS);
+                    MsgLog.add(this, "[you replied to " + person + ": bot paused for 30 min]");
+                    return;
+                }
+            }
             MsgLog.add(this, "[skip: your own message]");
             return;
         }
         if (msg.startsWith(Config.PREFIX)) return;
 
-        MsgLog.add(this, who + ": " + msg);
+        MsgLog.add(this, rawWho + ": " + msg);
 
-        // only allowlisted contacts ever get a reply
-        if (!Config.matchesContact(this, who)) return;
+        // only people on your list ever get a reply
+        final String who = Config.matchedContact(this, rawWho);
+        if (who == null) return;
+        keyToWho.put(sbn.getKey(), who);
         Convo.addThem(this, who, msg);
+
+        int mode = People.getMode(this, who);
+        if (mode == People.NEVER) {
+            MsgLog.add(this, "[rule: never auto-reply to " + who + "]");
+            return;
+        }
+        if (People.isPaused(this, who)) {
+            MsgLog.add(this, "[paused: " + who + "]");
+            return;
+        }
 
         long now = System.currentTimeMillis();
         Long last = lastReply.get(who);
 
-        if (Config.matchesKeyword(this, msg)) {
+        if (mode == People.INSTANT || Config.matchesKeyword(this, msg)) {
             // keyword: reply right away
             if (last != null && now - last < KEYWORD_COOLDOWN_MS) return;
             replyTo(who, msg, n);
@@ -130,6 +154,10 @@ public class NotificationService extends NotificationListenerService {
 
     private void fire(String key, String who) {
         pending.remove(key);
+        if (People.isPaused(this, who) || People.getMode(this, who) == People.NEVER) {
+            MsgLog.add(this, "Timer ended for " + who + ": paused or muted, no reply");
+            return;
+        }
         Long last = lastReply.get(who);
         if (last != null && System.currentTimeMillis() - last < TIMER_COOLDOWN_MS) {
             MsgLog.add(this, "Timer ended for " + who + ": already replied, no reply");
@@ -158,6 +186,7 @@ public class NotificationService extends NotificationListenerService {
     // thread, then sends it on the main thread.
     private void replyTo(final String who, final String msg, final Notification n) {
         if (inFlight.contains(who)) return;
+        if (People.isPaused(this, who)) return;
 
         long nowMs = System.currentTimeMillis();
         List<Long> rl = recent.get(who);
@@ -182,7 +211,8 @@ public class NotificationService extends NotificationListenerService {
                 final String latest = parts[1].isEmpty() ? msg : parts[1];
 
                 final AiReply.Result res = AiReply.reply(NotificationService.this,
-                        Config.getAi(NotificationService.this), intro, parts[0], latest);
+                        Config.getAi(NotificationService.this), intro, parts[0], latest,
+                        People.getNote(NotificationService.this, who));
                 final String body = res.text;
 
                 handler.post(new Runnable() {
