@@ -15,6 +15,7 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <activity android:name=".SetupActivity" android:label="Setup" android:exported="false" />
         <activity android:name=".SettingsActivity" android:label="Settings" android:exported="false" />
         <activity android:name=".ContactsActivity" android:label="Contacts" android:exported="false" />
         <activity android:name=".KeywordsActivity" android:label="Instant-reply words" android:exported="false" />

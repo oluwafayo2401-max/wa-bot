@@ -63,7 +63,9 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
 
-        if (Build.VERSION.SDK_INT >= 33) {
+        if (!Config.getSetupSeen(this)) {
+            startActivity(new Intent(this, SetupActivity.class)); // first launch: walk through the setup
+        } else if (Build.VERSION.SDK_INT >= 33) {
             requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 1);
         }
 

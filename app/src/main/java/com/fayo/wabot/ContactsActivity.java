@@ -66,7 +66,7 @@ public class ContactsActivity extends Activity {
         LinearLayout addRow = new LinearLayout(this);
         addRow.setOrientation(LinearLayout.HORIZONTAL);
         addBox = new EditText(this);
-        addBox.setHint("Add a name or number by hand");
+        addBox.setHint("Add name or number");
         addBox.setSingleLine(true);
         addRow.addView(addBox, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
         Button add = new Button(this);

@@ -149,6 +149,12 @@ public class SettingsActivity extends Activity {
         // ---- reliability ----
         root.addView(Ui.section(this, "Reliability"));
         LinearLayout rel = Ui.card(this);
+        add(rel, Ui.row(this, R.drawable.ic_sparkle, "Setup guide",
+                "Check that everything is set up", new View.OnClickListener() {
+                    public void onClick(View v) {
+                        startActivity(new Intent(SettingsActivity.this, SetupActivity.class));
+                    }
+                }));
         add(rel, Ui.row(this, R.drawable.ic_bolt, "Reconnect the bot",
                 "Use this if the home screen says it is not connected", new View.OnClickListener() {
                     public void onClick(View v) {

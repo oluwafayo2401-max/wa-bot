@@ -51,11 +51,11 @@ public enum Topic {
             case PLAN:
                 return "They asked about Fayo's plans or availability. Say you can't speak for Fayo and will ask him to get back to them.";
             case REQUEST:
-                return "They want something from Fayo. Say you will pass the request on to him.";
+                return "They want something from Fayo, or are telling him something. Say you will pass it on to him, and describe it accurately.";
             case WHO:
                 return "They ask what you are. Say honestly that you are an automated assistant that handles Fayo's messages while he is away.";
             default:
-                return "Respond naturally and briefly to what they said, and offer to pass it on to Fayo if it is meant for him.";
+                return "Respond naturally and briefly to what they said. If it is meant for Fayo, say you will pass it on and describe it accurately.";
         }
     }
 
