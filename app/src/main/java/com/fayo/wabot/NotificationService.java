@@ -46,8 +46,6 @@ public class NotificationService extends NotificationListenerService {
         String pkg = sbn.getPackageName();
         if (!pkg.equals("com.whatsapp") && !pkg.equals("com.whatsapp.w4b")) return;
 
-        if (!Config.getEnabled(this)) return;
-
         Notification n = sbn.getNotification();
         if ((n.flags & Notification.FLAG_GROUP_SUMMARY) != 0) {
             MsgLog.add(this, "[skip: summary]");
@@ -70,6 +68,12 @@ public class NotificationService extends NotificationListenerService {
         final String rawWho = title.toString();
         final String msg = text.toString();
         if (rawWho.trim().equalsIgnoreCase("You")) {
+            String known = keyToWho.get(sbn.getKey());
+            if (known != null && People.getHide(this, known)) {
+                cancelNotification(sbn.getKey()); // keep hidden people's chats out of the notification shade
+                return;
+            }
+            if (!Config.getEnabled(this)) return;
             // you typed a reply yourself: remember it and leave this person alone for a while
             if (!msg.startsWith(Config.PREFIX)) {
                 String person = keyToWho.get(sbn.getKey());
@@ -91,6 +95,14 @@ public class NotificationService extends NotificationListenerService {
         final String who = Config.matchedContact(this, rawWho);
         if (who == null) return;
         keyToWho.put(sbn.getKey(), who);
+
+        // hidden people: remove the notification, never reply
+        if (People.getHide(this, who)) {
+            cancelNotification(sbn.getKey());
+            MsgLog.add(this, "[hidden: notification from " + who + " removed]");
+            return;
+        }
+        if (!Config.getEnabled(this)) return;
         Convo.addThem(this, who, msg);
 
         int mode = People.getMode(this, who);
@@ -213,6 +225,15 @@ public class NotificationService extends NotificationListenerService {
                 final AiReply.Result res = AiReply.reply(NotificationService.this,
                         Config.getAi(NotificationService.this), intro, parts[0], latest,
                         People.getNote(NotificationService.this, who));
+                if (res.skip) {
+                    handler.post(new Runnable() {
+                        public void run() {
+                            inFlight.remove(who);
+                            MsgLog.add(NotificationService.this, "[quiet: " + who + " said '" + latest + "'; " + res.info + "]");
+                        }
+                    });
+                    return;
+                }
                 final String body = res.text;
 
                 handler.post(new Runnable() {

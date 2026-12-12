@@ -54,7 +54,7 @@ public class ContactsActivity extends Activity {
         root.setPadding(pad, Ui.dp(this, 8), pad, 0);
 
         TextView hint = new TextView(this);
-        hint.setText("Tick the people the bot should reply to. Long-press a ticked person for their own rules.");
+        hint.setText("Tick the people the bot should know about. Long-press a ticked person for their rules: replies, notes, and hiding their notifications.");
         hint.setTextColor(Color.GRAY);
         root.addView(hint);
 
@@ -106,7 +106,8 @@ public class ContactsActivity extends Activity {
                 texts.addView(t);
                 if (selected.contains(name)) {
                     String tag = null;
-                    if (People.isPaused(getContext(), name)) tag = "Paused";
+                    if (People.getHide(getContext(), name)) tag = "Notifications hidden";
+                    else if (People.isPaused(getContext(), name)) tag = "Paused";
                     else if (People.getMode(getContext(), name) == People.INSTANT) tag = "Always instant";
                     else if (People.getMode(getContext(), name) == People.NEVER) tag = "Never auto-reply";
                     if (tag != null) {

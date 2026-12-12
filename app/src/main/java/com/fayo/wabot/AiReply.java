@@ -7,6 +7,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Random;
 import java.util.Set;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 public class AiReply {
@@ -18,6 +19,7 @@ public class AiReply {
     public static class Result {
         public String text = "";
         public boolean usedAi = false;
+        public boolean skip = false; // true = stay quiet, send nothing
         public String info = "";
     }
 
@@ -55,6 +57,21 @@ public class AiReply {
             + "|\\b(fayo|he)( will| can| is going to|'ll) (come|meet|send|call|bring|be there|pay|give|do)\\b"
             + "|\\bi('ll| will) (come|meet|send|call|bring|pay|give|be there)\\b",
             Pattern.CASE_INSENSITIVE);
+
+    // "you're interested / you need / you want ..." is only allowed if their message said it too
+    private static final Pattern GUESS = Pattern.compile(
+            "\\byou(?:'re| are)?\\s+(?:also |really |just |still )?(interested|looking|wanting|asking|worried|upset|angry|excited|sorry|want|need|wish)\\b",
+            Pattern.CASE_INSENSITIVE);
+
+    private static String guessed(String cand, String latest) {
+        Matcher m = GUESS.matcher(cand);
+        String lat = latest.toLowerCase();
+        while (m.find()) {
+            String w = m.group(1).toLowerCase();
+            if (!lat.contains(w.substring(0, 3))) return w;
+        }
+        return null;
+    }
 
     public static String lastError() {
         return lastError;
@@ -134,9 +151,11 @@ public class AiReply {
         return INTRO_LINE + " " + body;
     }
 
-    private static String check(String cand, boolean intro, List<String> recent) {
+    private static String check(String cand, boolean intro, List<String> recent, String latest) {
         if (cand.length() > 300) return "too long: " + cand;
         if (UNSAFE.matcher(cand).find()) return "unsafe: " + cand;
+        String g = guessed(cand, latest);
+        if (g != null) return "assumes you said '" + g + "': " + cand;
         String low = cand.toLowerCase();
         if (!intro && (low.contains("fayo's assistant") || low.contains("this is fayo"))) {
             return "introduced itself again: " + cand;
@@ -204,6 +223,11 @@ public class AiReply {
         List<String> recent = lastYou(older, 3);
         Result r = new Result();
 
+        if (topic == Topic.ACK) {
+            r.skip = true;
+            r.info = "they just acknowledged, so stay quiet";
+            return r;
+        }
         if (topic.isQuick()) {
             r.text = finish(intro, pick(topic.pool(intro), recent));
             r.info = "quick reply, " + topic;
@@ -222,7 +246,7 @@ public class AiReply {
                 why.append(lastError);
                 break;
             }
-            String bad = check(cand, intro, recent);
+            String bad = check(cand, intro, recent, latest);
             if (bad == null) {
                 r.text = finish(intro, cand);
                 r.usedAi = true;

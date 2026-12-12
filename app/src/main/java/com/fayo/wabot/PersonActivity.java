@@ -12,6 +12,7 @@ import android.view.Gravity;
 import android.view.MenuItem;
 import android.view.View;
 import android.widget.Button;
+import android.widget.CompoundButton;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -94,6 +95,16 @@ public class PersonActivity extends Activity {
         // their rules
         content.addView(Ui.section(this, "Rules for " + name));
         LinearLayout card = Ui.card(this);
+
+        LinearLayout hideRow = Ui.row(this, R.drawable.ic_eye_off, "Hide notifications",
+                "Their messages never show in your notifications, and the bot won't auto-reply to them", null);
+        Ui.addSwitch(this, hideRow, People.getHide(this, name), new CompoundButton.OnCheckedChangeListener() {
+            public void onCheckedChanged(CompoundButton b, boolean checked) {
+                People.setHide(PersonActivity.this, name, checked);
+            }
+        });
+        card.addView(hideRow);
+        card.addView(Ui.divider(this));
 
         card.addView(Ui.row(this, R.drawable.ic_bolt, "How the bot replies",
                 People.modeLabel(People.getMode(this, name)), new View.OnClickListener() {

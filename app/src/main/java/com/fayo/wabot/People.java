@@ -41,6 +41,14 @@ public class People {
         sp(c).edit().putString("note:" + k(name), note.trim()).apply();
     }
 
+    public static boolean getHide(Context c, String name) {
+        return sp(c).getBoolean("hide:" + k(name), false);
+    }
+
+    public static void setHide(Context c, String name, boolean hide) {
+        sp(c).edit().putBoolean("hide:" + k(name), hide).apply();
+    }
+
     // ms < 0 means "until I resume"
     public static void pauseFor(Context c, String name, long ms) {
         long until = ms < 0 ? Long.MAX_VALUE : System.currentTimeMillis() + ms;

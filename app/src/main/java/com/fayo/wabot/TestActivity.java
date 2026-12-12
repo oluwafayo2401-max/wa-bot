@@ -1,6 +1,9 @@
 package com.fayo.wabot;
 
 import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.DialogInterface;
+import java.util.List;
 import android.graphics.Color;
 import android.os.Bundle;
 import android.view.MenuItem;
@@ -16,6 +19,7 @@ public class TestActivity extends Activity {
     private EditText testMsg;
     private TextView testOut;
     private final StringBuilder testHist = new StringBuilder();
+    private String asPerson = null;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -36,6 +40,28 @@ public class TestActivity extends Activity {
         testMsg.setText("Hey, are you free later today?");
         root.addView(testMsg);
 
+        final Button who = new Button(this);
+        who.setText("Test as: anyone (tap to choose a person)");
+        who.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                final List<String> people = Config.getContactList(TestActivity.this);
+                final String[] items = new String[people.size() + 1];
+                items[0] = "Anyone (no notes)";
+                for (int i = 0; i < people.size(); i++) items[i + 1] = people.get(i);
+                new AlertDialog.Builder(TestActivity.this)
+                        .setTitle("Test as which person?")
+                        .setItems(items, new DialogInterface.OnClickListener() {
+                            public void onClick(DialogInterface d, int which) {
+                                asPerson = which == 0 ? null : people.get(which - 1);
+                                who.setText(asPerson == null ? "Test as: anyone (tap to choose a person)"
+                                        : "Test as: " + asPerson + " (uses their notes)");
+                            }
+                        })
+                        .show();
+            }
+        });
+        root.addView(who);
+
         final CheckBox followBox = new CheckBox(this);
         followBox.setText("Treat as a follow-up (remembers this test chat)");
         root.addView(followBox);
@@ -52,11 +78,11 @@ public class TestActivity extends Activity {
                 new Thread(new Runnable() {
                     public void run() {
                         long t0 = System.currentTimeMillis();
-                        AiReply.Result r = AiReply.reply(TestActivity.this, true, !follow, older, m, "");
+                        AiReply.Result r = AiReply.reply(TestActivity.this, true, !follow, older, m, asPerson == null ? "" : People.getNote(TestActivity.this, asPerson));
                         double dt = (System.currentTimeMillis() - t0) / 1000.0;
                         testHist.append("Them: ").append(m.replace("\n", " ").replace("\"", "'")).append("\n");
                         testHist.append("You: ").append(r.text.replace("\n", " ")).append("\n");
-                        final String res = r.text + "\n\n(" + r.info + ", " + dt + " s total)";
+                        final String res = (r.skip ? "(The bot stays quiet for this message.)" : r.text) + "\n\n(" + r.info + ", " + dt + " s total)";
                         runOnUiThread(new Runnable() {
                             public void run() {
                                 testOut.setText(res);
