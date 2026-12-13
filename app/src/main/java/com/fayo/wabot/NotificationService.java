@@ -37,6 +37,7 @@ public class NotificationService extends NotificationListenerService {
     private final Set<String> inFlight = new HashSet<>();
     private final Map<String, List<Long>> recent = new HashMap<>();
     private final Map<String, String> keyToWho = new HashMap<>();
+    private final Set<String> cancelled = new HashSet<>(); // keys we just removed (hidden chats)
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private int notifId = 1000;
@@ -48,12 +49,34 @@ public class NotificationService extends NotificationListenerService {
 
         Notification n = sbn.getNotification();
         if ((n.flags & Notification.FLAG_GROUP_SUMMARY) != 0) {
-            MsgLog.add(this, "[skip: summary]");
+            // WhatsApp's "N new messages" bundle: remove it when only hidden chats are left in it
+            purgeEmptySummaries();
             return;
         }
 
         Bundle e = n.extras;
-        if (e.getBoolean("android.isGroupConversation")) {
+        boolean isGroup = e.getBoolean("android.isGroupConversation");
+        CharSequence early = e.getCharSequence(Notification.EXTRA_TITLE);
+        if (!isGroup && early != null) {
+            // hidden people are handled first, before anything else can skip the notification
+            String t0 = early.toString();
+            String hiddenWho = null;
+            if (t0.trim().equalsIgnoreCase("You")) {
+                String known = keyToWho.get(sbn.getKey());
+                if (known != null && People.getHide(this, known)) hiddenWho = known;
+            } else {
+                String m = Config.matchedContact(this, t0);
+                if (m != null && People.getHide(this, m)) {
+                    hiddenWho = m;
+                    keyToWho.put(sbn.getKey(), m);
+                }
+            }
+            if (hiddenWho != null) {
+                hideNow(sbn, hiddenWho);
+                return;
+            }
+        }
+        if (isGroup) {
             MsgLog.add(this, "[skip: group]");
             return;
         }
@@ -162,6 +185,56 @@ public class NotificationService extends NotificationListenerService {
         connected = false;
         MsgLog.add(this, "[listener disconnected, rebinding]");
         requestRebind(new ComponentName(this, NotificationService.class));
+    }
+
+    // remove a hidden person's notification and the "N new messages" bundle that would still show them
+    private void hideNow(StatusBarNotification sbn, String who) {
+        final String key = sbn.getKey();
+        cancelled.add(key);
+        cancelNotification(key);
+        MsgLog.add(this, "[hidden: notification from " + who + " removed]");
+        purgeEmptySummaries();
+        handler.postDelayed(new Runnable() {
+            public void run() {
+                purgeEmptySummaries();
+            }
+        }, 400);
+        handler.postDelayed(new Runnable() {
+            public void run() {
+                purgeEmptySummaries();
+                cancelled.remove(key);
+            }
+        }, 2000);
+    }
+
+    // If no real message notification is left, WhatsApp's bundle is just a leftover: remove it too.
+    private void purgeEmptySummaries() {
+        try {
+            StatusBarNotification[] active = getActiveNotifications();
+            if (active == null) return;
+            List<StatusBarNotification> bundles = new ArrayList<>();
+            boolean messageLeft = false;
+            for (StatusBarNotification s : active) {
+                String p = s.getPackageName();
+                if (!p.equals("com.whatsapp") && !p.equals("com.whatsapp.w4b")) continue;
+                Notification nn = s.getNotification();
+                if ((nn.flags & Notification.FLAG_GROUP_SUMMARY) != 0) {
+                    bundles.add(s);
+                } else if (!cancelled.contains(s.getKey())
+                        && (nn.flags & Notification.FLAG_ONGOING_EVENT) == 0
+                        && Notification.CATEGORY_MESSAGE.equals(nn.category)) {
+                    messageLeft = true;
+                }
+            }
+            if (!messageLeft) {
+                for (StatusBarNotification b : bundles) {
+                    cancelNotification(b.getKey());
+                    MsgLog.add(this, "[hidden: removed the 'new messages' bundle]");
+                }
+            }
+        } catch (Exception ex) {
+            // not connected yet; nothing to remove
+        }
     }
 
     private void fire(String key, String who) {
