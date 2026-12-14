@@ -49,6 +49,14 @@ public class People {
         sp(c).edit().putBoolean("hide:" + k(name), hide).apply();
     }
 
+    public static boolean getCover(Context c, String name) {
+        return sp(c).getBoolean("cover:" + k(name), false);
+    }
+
+    public static void setCover(Context c, String name, boolean on) {
+        sp(c).edit().putBoolean("cover:" + k(name), on).apply();
+    }
+
     // ms < 0 means "until I resume"
     public static void pauseFor(Context c, String name, long ms) {
         long until = ms < 0 ? Long.MAX_VALUE : System.currentTimeMillis() + ms;

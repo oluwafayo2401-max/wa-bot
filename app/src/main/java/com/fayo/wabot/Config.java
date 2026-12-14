@@ -25,6 +25,9 @@ public class Config {
     public static void setSetupSeen(Context c) { sp(c).edit().putBoolean("setup_seen", true).apply(); }
     public static boolean getBatteryDone(Context c) { return sp(c).getBoolean("battery_done", false); }
     public static void setBatteryDone(Context c) { sp(c).edit().putBoolean("battery_done", true).apply(); }
+    // 0 = follow the phone, 1 = dark, 2 = light
+    public static int getCoverTheme(Context c) { return sp(c).getInt("cover_theme", 0); }
+    public static void setCoverTheme(Context c, int v) { sp(c).edit().putInt("cover_theme", v).apply(); }
     public static boolean getEnabled(Context c) { return sp(c).getBoolean("enabled", true); }
     public static void setEnabled(Context c, boolean v) { sp(c).edit().putBoolean("enabled", v).apply(); }
     public static int getDelayMinutes(Context c) { return sp(c).getInt("delay", 7); }

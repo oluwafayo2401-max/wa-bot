@@ -44,7 +44,9 @@ public class LogActivity extends Activity {
 
     private void show() {
         String l = MsgLog.get(this);
-        log.setText(l.isEmpty() ? "Nothing logged yet." : l);
+        String scan = ScanDump.get(this);
+        log.setText((l.isEmpty() ? "Nothing logged yet." : l)
+                + (scan.isEmpty() ? "" : "\n\n--- Last WhatsApp screen scan ---\n" + scan));
     }
 
     @Override

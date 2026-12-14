@@ -13,6 +13,7 @@ import android.view.MenuItem;
 import android.view.View;
 import android.widget.Button;
 import android.widget.CompoundButton;
+import android.widget.Toast;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -104,6 +105,20 @@ public class PersonActivity extends Activity {
             }
         });
         card.addView(hideRow);
+        card.addView(Ui.divider(this));
+
+        LinearLayout coverRow = Ui.row(this, R.drawable.ic_eye_off, "Cover this chat",
+                "Inside WhatsApp, their chat shows as a blank new chat. Long-press the blank screen to look", null);
+        Ui.addSwitch(this, coverRow, People.getCover(this, name), new CompoundButton.OnCheckedChangeListener() {
+            public void onCheckedChanged(CompoundButton b, boolean checked) {
+                People.setCover(PersonActivity.this, name, checked);
+                if (checked && !ChatCoverService.isEnabled(PersonActivity.this)) {
+                    Toast.makeText(PersonActivity.this,
+                            "Now turn on the chat cover in Settings > Chat cover", Toast.LENGTH_LONG).show();
+                }
+            }
+        });
+        card.addView(coverRow);
         card.addView(Ui.divider(this));
 
         card.addView(Ui.row(this, R.drawable.ic_bolt, "How the bot replies",

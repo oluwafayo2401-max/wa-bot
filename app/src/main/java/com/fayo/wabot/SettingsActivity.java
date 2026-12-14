@@ -27,6 +27,8 @@ public class SettingsActivity extends Activity {
     private LinearLayout keywordsRow;
     private LinearLayout firstRow;
     private LinearLayout modelRow;
+    private LinearLayout coverRow;
+    private LinearLayout themeRow;
 
     private final Handler h = new Handler(Looper.getMainLooper());
     private final Runnable poll = new Runnable() {
@@ -146,6 +148,49 @@ public class SettingsActivity extends Activity {
                 }));
         root.addView(ai);
 
+        // ---- chat cover ----
+        root.addView(Ui.section(this, "Chat cover"));
+        LinearLayout cov = Ui.card(this);
+        coverRow = Ui.row(this, R.drawable.ic_eye_off, "Chat cover service", "", new View.OnClickListener() {
+            public void onClick(View v) {
+                new AlertDialog.Builder(SettingsActivity.this)
+                        .setTitle("Turn on the chat cover")
+                        .setMessage("Android will open its Accessibility settings. Find WA Bot chat cover and switch it on. Android shows a strong warning: it is how the app notices which WhatsApp chat is open. Nothing is stored or sent. If the switch is greyed out, open App info, tap the three dots and choose Allow restricted settings.")
+                        .setPositiveButton("Open settings", new DialogInterface.OnClickListener() {
+                            public void onClick(DialogInterface d, int w) {
+                                startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
+                            }
+                        })
+                        .setNegativeButton("Cancel", null)
+                        .show();
+            }
+        });
+        add(cov, coverRow);
+        themeRow = Ui.row(this, R.drawable.ic_sparkle, "Cover look", "", new View.OnClickListener() {
+            public void onClick(View v) {
+                final String[] labels = {"Match my phone (light or dark)", "Always dark", "Always light"};
+                new AlertDialog.Builder(SettingsActivity.this)
+                        .setTitle("Cover look")
+                        .setItems(labels, new DialogInterface.OnClickListener() {
+                            public void onClick(DialogInterface d, int which) {
+                                Config.setCoverTheme(SettingsActivity.this, which);
+                                refresh();
+                            }
+                        })
+                        .show();
+            }
+        });
+        add(cov, themeRow);
+        add(cov, Ui.row(this, R.drawable.ic_log, "Scan the WhatsApp screen",
+                "For fixing the cover if it misses. Saves what the app sees", new View.OnClickListener() {
+                    public void onClick(View v) {
+                        ChatCoverService.scanNext = true;
+                        Toast.makeText(SettingsActivity.this,
+                                "Now open a chat in WhatsApp, then read it in Settings > Debug log", Toast.LENGTH_LONG).show();
+                    }
+                }));
+        root.addView(cov);
+
         // ---- reliability ----
         root.addView(Ui.section(this, "Reliability"));
         LinearLayout rel = Ui.card(this);
@@ -252,6 +297,10 @@ public class SettingsActivity extends Activity {
             faces.addView(more);
         }
         faces.setVisibility(n == 0 ? View.GONE : View.VISIBLE);
+
+        Ui.setSub(coverRow, ChatCoverService.isEnabled(this) ? "On" : "Off. Tap to turn it on");
+        int look = Config.getCoverTheme(this);
+        Ui.setSub(themeRow, look == 1 ? "Always dark" : look == 2 ? "Always light" : "Match my phone");
 
         int d = Config.getDelayMinutes(this);
         Ui.setSub(delayRow, "Wait " + d + (d == 1 ? " minute" : " minutes") + " if the chat is unread");

@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="cover_service_desc">Lets WA Bot notice which WhatsApp chat is open, so it can draw a blank screen over the chats you chose. Nothing is read aloud, stored or sent anywhere.</string>
+</resources>
