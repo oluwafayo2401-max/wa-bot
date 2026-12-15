@@ -34,7 +34,7 @@ public class ChatCoverService extends AccessibilityService {
     private FrameLayout cover;
     private WindowManager.LayoutParams lp;
     private String coverTitle = null;
-    private String revealedTitle = null;
+    private boolean coverIsApp = false;
     private String lastLogged = "";
 
     private final Runnable tick = new Runnable() {
@@ -92,6 +92,11 @@ public class ChatCoverService extends AccessibilityService {
         }, 900);
     }
 
+    // A normal "display over other apps" window sits below the notification shade; the accessibility one sits above it.
+    private boolean useAppOverlay() {
+        return Settings.canDrawOverlays(this);
+    }
+
     private boolean anyCover() {
         for (String n : Config.getContactList(this)) {
             if (People.getCover(this, n)) return true;
@@ -120,10 +125,11 @@ public class ChatCoverService extends AccessibilityService {
             String pkg = String.valueOf(root.getPackageName());
             boolean wa = pkg.equals("com.whatsapp") || pkg.equals("com.whatsapp.w4b");
             if (!wa) {
-                // the pulled-down shade and our own app keep the cover; any other app removes it
-                if (!pkg.equals("com.android.systemui") && !pkg.equals(getPackageName())) {
-                    removeCover();
-                    revealedTitle = null;
+                if (pkg.equals("com.android.systemui")) {
+                    // the pulled-down shade: a normal overlay stays under it, the fallback one must hide
+                    if (!useAppOverlay()) removeCover();
+                } else if (!pkg.equals(getPackageName())) {
+                    removeCover(); // any other app, home screen or recent apps
                 }
                 return;
             }
@@ -151,7 +157,6 @@ public class ChatCoverService extends AccessibilityService {
             if (title == null || title.isEmpty()) {
                 // chat list or another WhatsApp screen
                 removeCover();
-                revealedTitle = null;
                 return;
             }
 
@@ -161,11 +166,8 @@ public class ChatCoverService extends AccessibilityService {
             }
             if (who == null || !People.getCover(this, who)) {
                 removeCover();
-                revealedTitle = null;
                 return;
             }
-            if (title.equals(revealedTitle)) return; // you chose to look at this chat
-
             Rect area = findMessageArea(all, pkg, titleNode);
             showCover(area, title);
             log("[cover: on for " + who + "]");
@@ -300,24 +302,19 @@ public class ChatCoverService extends AccessibilityService {
         f.addView(col, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP));
 
-        // long-press anywhere on the blank screen to look at the chat (until you leave it)
-        f.setOnLongClickListener(new View.OnLongClickListener() {
-            public boolean onLongClick(View v) {
-                revealedTitle = coverTitle;
-                removeCover();
-                log("[cover: revealed by long-press]");
-                return true;
-            }
-        });
         return f;
     }
 
     private void showCover(Rect area, String title) {
         if (wm == null) wm = (WindowManager) getSystemService(WINDOW_SERVICE);
+        boolean app = useAppOverlay();
+        if (cover != null && coverIsApp != app) removeCover(); // permission changed: start again with the right type
         if (cover == null) {
             cover = (FrameLayout) buildCover();
+            coverIsApp = app;
             lp = new WindowManager.LayoutParams(area.width(), area.height(),
-                    WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                    app ? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+                            : WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
                     WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
                             | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
                             | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
@@ -326,7 +323,13 @@ public class ChatCoverService extends AccessibilityService {
             lp.x = area.left;
             lp.y = area.top;
             coverTitle = title;
-            wm.addView(cover, lp);
+            try {
+                wm.addView(cover, lp);
+            } catch (Exception ex) {
+                cover = null;
+                log("[cover error: could not draw it: " + ex + "]");
+                return;
+            }
         } else if (lp.x != area.left || lp.y != area.top || lp.width != area.width() || lp.height != area.height()) {
             lp.x = area.left;
             lp.y = area.top;

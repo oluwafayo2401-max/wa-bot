@@ -108,13 +108,13 @@ public class PersonActivity extends Activity {
         card.addView(Ui.divider(this));
 
         LinearLayout coverRow = Ui.row(this, R.drawable.ic_eye_off, "Cover this chat",
-                "Inside WhatsApp, their chat shows as a blank new chat. Long-press the blank screen to look", null);
+                "Inside WhatsApp, their chat shows as a blank new chat. Turn this off here to see it again", null);
         Ui.addSwitch(this, coverRow, People.getCover(this, name), new CompoundButton.OnCheckedChangeListener() {
             public void onCheckedChanged(CompoundButton b, boolean checked) {
                 People.setCover(PersonActivity.this, name, checked);
                 if (checked && !ChatCoverService.isEnabled(PersonActivity.this)) {
                     Toast.makeText(PersonActivity.this,
-                            "Now turn on the chat cover in Settings > Chat cover", Toast.LENGTH_LONG).show();
+                            "Now turn on the chat cover and Display over other apps in Settings > Chat cover", Toast.LENGTH_LONG).show();
                 }
             }
         });
