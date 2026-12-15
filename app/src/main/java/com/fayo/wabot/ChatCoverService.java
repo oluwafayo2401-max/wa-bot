@@ -13,34 +13,57 @@ import android.os.PowerManager;
 import android.provider.Settings;
 import android.util.DisplayMetrics;
 import android.view.Gravity;
-import android.view.View;
 import android.view.WindowManager;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
+import android.view.accessibility.AccessibilityWindowInfo;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Date;
 import java.util.List;
+import java.util.Locale;
 
 // Draws a blank "brand new chat" over the message area of the WhatsApp chats you chose.
-// Long-press the blank area to look at the chat; leaving the chat and coming back covers it again.
+// It can only be switched off from that person's page in WA Bot.
 public class ChatCoverService extends AccessibilityService {
     public static volatile boolean connected = false;
-    public static volatile boolean scanNext = false;
+    public static volatile int scansLeft = 0;
+
+    private static final StringBuilder recentEvents = new StringBuilder();
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private WindowManager wm;
     private FrameLayout cover;
     private WindowManager.LayoutParams lp;
-    private String coverTitle = null;
-    private boolean coverIsApp = false;
     private String lastLogged = "";
+    private Rect lastArea = null;
+    private long lastFull = 0;
+    private long lastContentEval = 0;
+    private long preemptiveUntil = 0;
+    private long lastScan = 0;
+    private String lastScanPkg = "";
+    private boolean anyCoverCache = false;
+    private long anyCoverAt = 0;
 
     private final Runnable tick = new Runnable() {
         public void run() {
-            evaluate();
+            evaluate(true);
             handler.postDelayed(this, 1000);
+        }
+    };
+
+    private final Runnable evalFull = new Runnable() {
+        public void run() {
+            evaluate(true);
+        }
+    };
+
+    private final Runnable evalLight = new Runnable() {
+        public void run() {
+            evaluate(false);
         }
     };
 
@@ -71,37 +94,23 @@ public class ChatCoverService extends AccessibilityService {
     public void onInterrupt() {
     }
 
-    @Override
-    public void onAccessibilityEvent(AccessibilityEvent event) {
-        if (event.getEventType() != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return;
-        // a new screen opened: look now, and again once its text has loaded
-        handler.post(new Runnable() {
-            public void run() {
-                evaluate();
-            }
-        });
-        handler.postDelayed(new Runnable() {
-            public void run() {
-                evaluate();
-            }
-        }, 300);
-        handler.postDelayed(new Runnable() {
-            public void run() {
-                evaluate();
-            }
-        }, 900);
-    }
-
-    // A normal "display over other apps" window sits below the notification shade; the accessibility one sits above it.
-    private boolean useAppOverlay() {
-        return Settings.canDrawOverlays(this);
+    private boolean isWhatsApp(String pkg) {
+        return pkg.equals("com.whatsapp") || pkg.equals("com.whatsapp.w4b");
     }
 
     private boolean anyCover() {
-        for (String n : Config.getContactList(this)) {
-            if (People.getCover(this, n)) return true;
+        long now = System.currentTimeMillis();
+        if (now - anyCoverAt > 1500) {
+            anyCoverAt = now;
+            anyCoverCache = false;
+            for (String n : Config.getContactList(this)) {
+                if (People.getCover(this, n)) {
+                    anyCoverCache = true;
+                    break;
+                }
+            }
         }
-        return false;
+        return anyCoverCache;
     }
 
     private void log(String s) {
@@ -111,7 +120,97 @@ public class ChatCoverService extends AccessibilityService {
         }
     }
 
-    private void evaluate() {
+    private void noteEvent(String s) {
+        recentEvents.append(new SimpleDateFormat("HH:mm:ss", Locale.US).format(new Date())).append("  ").append(s).append("\n");
+        if (recentEvents.length() > 2500) recentEvents.delete(0, recentEvents.length() - 2000);
+    }
+
+    @Override
+    public void onAccessibilityEvent(AccessibilityEvent event) {
+        int type = event.getEventType();
+        String pkg = event.getPackageName() == null ? "" : event.getPackageName().toString();
+        String cls = event.getClassName() == null ? "" : event.getClassName().toString();
+        if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) noteEvent(pkg + " / " + cls);
+
+        if (!anyCover()) {
+            if (cover != null) removeCover();
+            return;
+        }
+        boolean wa = isWhatsApp(pkg);
+
+        if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+            if (!wa && !pkg.equals("com.android.systemui") && !pkg.equals(getPackageName())) {
+                removeCover(); // another app, the home screen or recent apps: gone at once
+                return;
+            }
+            if (wa && cls.contains("HomeActivity")) {
+                preemptiveUntil = 0;
+                removeCover(); // back on the chat list: gone at once
+                return;
+            }
+            if (wa && cls.contains("Conversation") && cover == null && !shadeOpen()) {
+                // a chat is opening: cover first, then check whose chat it is
+                preemptiveUntil = System.currentTimeMillis() + 1500;
+                showCover(lastArea != null ? lastArea : defaultArea());
+            }
+            handler.post(evalFull);
+            handler.postDelayed(evalFull, 150);
+            handler.postDelayed(evalFull, 400);
+            handler.postDelayed(evalFull, 900);
+            return;
+        }
+
+        if (type == AccessibilityEvent.TYPE_WINDOWS_CHANGED) {
+            if (shadeOpen()) {
+                hideForShade("window list");
+            } else {
+                handler.post(evalLight);
+                handler.postDelayed(evalLight, 150);
+            }
+            return;
+        }
+
+        if (type == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED && (cover != null || wa)) {
+            long now = System.currentTimeMillis();
+            if (now - lastContentEval > 200) {
+                lastContentEval = now;
+                handler.post(evalLight);
+            }
+        }
+    }
+
+    private Rect defaultArea() {
+        DisplayMetrics dm = getResources().getDisplayMetrics();
+        return new Rect(0, (int) (dm.heightPixels * 0.116), dm.widthPixels, (int) (dm.heightPixels * 0.909));
+    }
+
+    // true while the notification shade (or a similar big panel from the system) is pulled down
+    private boolean shadeOpen() {
+        try {
+            List<AccessibilityWindowInfo> ws = getWindows();
+            if (ws == null) return false;
+            DisplayMetrics dm = getResources().getDisplayMetrics();
+            Rect b = new Rect();
+            for (AccessibilityWindowInfo w : ws) {
+                if (w.getType() != AccessibilityWindowInfo.TYPE_SYSTEM) continue;
+                w.getBoundsInScreen(b);
+                if (b.top <= 0 && b.height() > dm.heightPixels * 0.35f && b.width() >= dm.widthPixels * 0.8f) return true;
+            }
+        } catch (Exception e) {
+            // no window list available
+        }
+        return false;
+    }
+
+    private void hideForShade(String how) {
+        preemptiveUntil = 0;
+        if (cover != null) {
+            removeCover();
+            log("[cover: hidden while the shade is open (" + how + ")]");
+        }
+    }
+
+    private void evaluate(boolean full) {
         try {
             if (!anyCover()) {
                 removeCover();
@@ -120,30 +219,33 @@ public class ChatCoverService extends AccessibilityService {
             PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
             if (!pm.isInteractive()) return;
 
+            if (shadeOpen()) {
+                hideForShade("window list");
+                return;
+            }
             AccessibilityNodeInfo root = getRootInActiveWindow();
             if (root == null) return;
+            root.refresh();
             String pkg = String.valueOf(root.getPackageName());
-            boolean wa = pkg.equals("com.whatsapp") || pkg.equals("com.whatsapp.w4b");
-            if (!wa) {
-                if (pkg.equals("com.android.systemui")) {
-                    // the pulled-down shade: a normal overlay stays under it, the fallback one must hide
-                    if (!useAppOverlay()) removeCover();
-                } else if (!pkg.equals(getPackageName())) {
-                    removeCover(); // any other app, home screen or recent apps
-                }
+            scanIfAsked(root, pkg);
+
+            if (pkg.equals("com.android.systemui")) {
+                hideForShade("active window");
+                return;
+            }
+            if (!isWhatsApp(pkg)) {
+                if (!pkg.equals(getPackageName())) removeCover();
                 return;
             }
 
-            List<AccessibilityNodeInfo> all = new ArrayList<>();
-            collect(root, 0, all);
-            if (scanNext) {
-                scanNext = false;
-                dump(all);
-            }
-
-            AccessibilityNodeInfo titleNode = findById(all, pkg + ":id/conversation_contact_name");
+            AccessibilityNodeInfo titleNode = null;
+            List<AccessibilityNodeInfo> t = root.findAccessibilityNodeInfosByViewId(pkg + ":id/conversation_contact_name");
+            if (t != null && !t.isEmpty()) titleNode = t.get(0);
+            List<AccessibilityNodeInfo> all = null;
             if (titleNode == null) {
                 // a different WhatsApp version may name it slightly differently
+                all = new ArrayList<>();
+                collect(root, 0, all);
                 for (AccessibilityNodeInfo n : all) {
                     String r = n.getViewIdResourceName();
                     if (r != null && r.contains("contact_name") && n.getText() != null) {
@@ -154,23 +256,37 @@ public class ChatCoverService extends AccessibilityService {
             }
             String title = titleNode != null && titleNode.getText() != null
                     ? titleNode.getText().toString().trim() : null;
+            long now = System.currentTimeMillis();
             if (title == null || title.isEmpty()) {
-                // chat list or another WhatsApp screen
-                removeCover();
+                if (preemptiveUntil > now) return; // still loading: keep the cover for a moment
+                removeCover(); // chat list or another WhatsApp screen
                 return;
             }
 
             String who = null;
             for (String n : Config.getContactList(this)) {
-                if (n.trim().equalsIgnoreCase(title)) who = n;
+                if (n.trim().equalsIgnoreCase(title) && People.getCover(this, n)) who = n;
             }
-            if (who == null || !People.getCover(this, who)) {
+            if (who == null) {
+                preemptiveUntil = 0;
                 removeCover();
                 return;
             }
-            Rect area = findMessageArea(all, pkg, titleNode);
-            showCover(area, title);
-            log("[cover: on for " + who + "]");
+            preemptiveUntil = 0;
+
+            Rect area = null;
+            if (cover == null || full || now - lastFull > 1000) {
+                if (all == null) {
+                    all = new ArrayList<>();
+                    collect(root, 0, all);
+                }
+                area = findMessageArea(all, pkg, titleNode);
+                lastFull = now;
+                lastArea = new Rect(area);
+            }
+            boolean wasShown = cover != null;
+            showCover(area != null ? area : (lastArea != null ? lastArea : defaultArea()));
+            if (!wasShown) log("[cover: on for " + who + "]");
         } catch (Throwable t) {
             log("[cover error: " + t + "]");
         }
@@ -216,8 +332,8 @@ public class ChatCoverService extends AccessibilityService {
         }
         if (best != null) return best;
 
-        int top = (int) (sh * 0.12);
-        int bottom = (int) (sh * 0.88);
+        int top = (int) (sh * 0.116);
+        int bottom = (int) (sh * 0.909);
         if (titleNode != null) {
             titleNode.getBoundsInScreen(r);
             top = r.bottom + Ui.dp(this, 14);
@@ -228,29 +344,57 @@ public class ChatCoverService extends AccessibilityService {
             bottom = r.top - Ui.dp(this, 10);
         }
         if (bottom <= top) {
-            top = (int) (sh * 0.12);
-            bottom = (int) (sh * 0.88);
+            top = (int) (sh * 0.116);
+            bottom = (int) (sh * 0.909);
         }
         return new Rect(0, top, sw, bottom);
     }
 
-    private void dump(List<AccessibilityNodeInfo> all) {
+    // ---------- screen scan (for fixing the cover on a different phone or WhatsApp version) ----------
+
+    private void scanIfAsked(AccessibilityNodeInfo root, String pkg) {
+        if (scansLeft <= 0) return;
+        long now = System.currentTimeMillis();
+        if (pkg.equals(lastScanPkg) && now - lastScan < 4000) return;
+        lastScan = now;
+        lastScanPkg = pkg;
+        scansLeft--;
+
         StringBuilder sb = new StringBuilder();
+        sb.append("=== scan of ").append(pkg).append(" at ")
+                .append(new SimpleDateFormat("HH:mm:ss", Locale.US).format(new Date())).append(" ===\n");
+        try {
+            List<AccessibilityWindowInfo> ws = getWindows();
+            Rect b = new Rect();
+            if (ws != null) {
+                for (AccessibilityWindowInfo w : ws) {
+                    w.getBoundsInScreen(b);
+                    sb.append("WINDOW type=").append(w.getType()).append(" layer=").append(w.getLayer())
+                            .append(" active=").append(w.isActive()).append(" title=").append(w.getTitle())
+                            .append(" bounds=").append(b.flattenToString()).append("\n");
+                }
+            }
+        } catch (Exception e) {
+            sb.append("(no window list)\n");
+        }
+        List<AccessibilityNodeInfo> all = new ArrayList<>();
+        collect(root, 0, all);
         Rect r = new Rect();
         int count = 0;
         for (AccessibilityNodeInfo n : all) {
-            if (count++ > 160) break;
+            if (count++ > 90) break;
             n.getBoundsInScreen(r);
             String id = n.getViewIdResourceName();
             String text = n.getText() == null ? "" : n.getText().toString().replace("\n", " ");
-            if (text.length() > 40) text = text.substring(0, 40);
-            sb.append(id == null ? "-" : id).append(" | ")
-                    .append(n.getClassName()).append(" | ")
-                    .append(text).append(" | ")
-                    .append(r.flattenToString()).append("\n");
+            if (text.length() > 30) text = text.substring(0, 30);
+            sb.append(id == null ? "-" : id).append(" | ").append(n.getClassName()).append(" | ")
+                    .append(text).append(" | ").append(r.flattenToString()).append("\n");
         }
-        ScanDump.set(this, sb.toString());
-        MsgLog.add(this, "[scan saved: " + count + " items. Open Settings > Debug log to read it]");
+        String old = ScanDump.get(this);
+        if (old.length() > 12000) old = "";
+        String head = scansLeft == 2 ? "=== recent screens ===\n" + recentEvents + "\n" : "";
+        ScanDump.set(this, old + head + sb + "\n");
+        MsgLog.add(this, "[scan saved for " + pkg + "; " + scansLeft + " left]");
     }
 
     // ---------- the blank "new chat" screen ----------
@@ -263,7 +407,7 @@ public class ChatCoverService extends AccessibilityService {
                 == Configuration.UI_MODE_NIGHT_YES;
     }
 
-    private View buildCover() {
+    private FrameLayout buildCover() {
         boolean dk = dark();
         int bg = dk ? Color.parseColor("#0B141A") : Color.parseColor("#EFEAE2");
         int chipBg = dk ? Color.parseColor("#182229") : Color.parseColor("#FFFFFF");
@@ -277,15 +421,16 @@ public class ChatCoverService extends AccessibilityService {
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
         col.setGravity(Gravity.CENTER_HORIZONTAL);
-        col.setPadding(Ui.dp(this, 24), Ui.dp(this, 16), Ui.dp(this, 24), 0);
+        col.setPadding(Ui.dp(this, 20), Ui.dp(this, 14), Ui.dp(this, 20), 0);
 
         TextView chip = new TextView(this);
         chip.setText("Today");
         chip.setTextSize(13);
         chip.setTextColor(chipText);
-        chip.setPadding(Ui.dp(this, 12), Ui.dp(this, 6), Ui.dp(this, 12), Ui.dp(this, 6));
+        chip.setPadding(Ui.dp(this, 12), Ui.dp(this, 5), Ui.dp(this, 12), Ui.dp(this, 5));
         Ui.roundBackground(chip, 8, chipBg);
-        col.addView(chip);
+        col.addView(chip, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
 
         TextView notice = new TextView(this);
         notice.setText("\uD83D\uDD12 Messages and calls are end-to-end encrypted. Only people in this chat can read, listen to, or share them. Learn more");
@@ -295,26 +440,21 @@ public class ChatCoverService extends AccessibilityService {
         notice.setPadding(Ui.dp(this, 14), Ui.dp(this, 10), Ui.dp(this, 14), Ui.dp(this, 10));
         Ui.roundBackground(notice, 8, noticeBg);
         LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         nlp.topMargin = Ui.dp(this, 12);
         col.addView(notice, nlp);
 
         f.addView(col, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP));
-
         return f;
     }
 
-    private void showCover(Rect area, String title) {
+    private void showCover(Rect area) {
         if (wm == null) wm = (WindowManager) getSystemService(WINDOW_SERVICE);
-        boolean app = useAppOverlay();
-        if (cover != null && coverIsApp != app) removeCover(); // permission changed: start again with the right type
         if (cover == null) {
-            cover = (FrameLayout) buildCover();
-            coverIsApp = app;
+            cover = buildCover();
             lp = new WindowManager.LayoutParams(area.width(), area.height(),
-                    app ? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
-                            : WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                    WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
                     WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
                             | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
                             | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
@@ -322,22 +462,23 @@ public class ChatCoverService extends AccessibilityService {
             lp.gravity = Gravity.TOP | Gravity.LEFT;
             lp.x = area.left;
             lp.y = area.top;
-            coverTitle = title;
             try {
                 wm.addView(cover, lp);
             } catch (Exception ex) {
                 cover = null;
                 log("[cover error: could not draw it: " + ex + "]");
-                return;
             }
         } else if (lp.x != area.left || lp.y != area.top || lp.width != area.width() || lp.height != area.height()) {
             lp.x = area.left;
             lp.y = area.top;
             lp.width = area.width();
             lp.height = area.height();
-            wm.updateViewLayout(cover, lp);
+            try {
+                wm.updateViewLayout(cover, lp);
+            } catch (Exception ex) {
+                // the window is gone
+            }
         }
-        coverTitle = title;
     }
 
     private void removeCover() {
@@ -348,7 +489,6 @@ public class ChatCoverService extends AccessibilityService {
                 // already gone
             }
             cover = null;
-            coverTitle = null;
         }
     }
 }

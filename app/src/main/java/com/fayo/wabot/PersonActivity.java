@@ -114,7 +114,7 @@ public class PersonActivity extends Activity {
                 People.setCover(PersonActivity.this, name, checked);
                 if (checked && !ChatCoverService.isEnabled(PersonActivity.this)) {
                     Toast.makeText(PersonActivity.this,
-                            "Now turn on the chat cover and Display over other apps in Settings > Chat cover", Toast.LENGTH_LONG).show();
+                            "Now turn on the chat cover in Settings > Chat cover", Toast.LENGTH_LONG).show();
                 }
             }
         });

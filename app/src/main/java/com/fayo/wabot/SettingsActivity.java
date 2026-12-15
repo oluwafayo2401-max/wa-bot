@@ -29,7 +29,6 @@ public class SettingsActivity extends Activity {
     private LinearLayout modelRow;
     private LinearLayout coverRow;
     private LinearLayout themeRow;
-    private LinearLayout overlayRow;
 
     private final Handler h = new Handler(Looper.getMainLooper());
     private final Runnable poll = new Runnable() {
@@ -167,13 +166,6 @@ public class SettingsActivity extends Activity {
             }
         });
         add(cov, coverRow);
-        overlayRow = Ui.row(this, R.drawable.ic_eye_off, "Display over other apps", "", new View.OnClickListener() {
-            public void onClick(View v) {
-                Intent i = new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + getPackageName()));
-                startActivity(i);
-            }
-        });
-        add(cov, overlayRow);
         themeRow = Ui.row(this, R.drawable.ic_sparkle, "Cover look", "", new View.OnClickListener() {
             public void onClick(View v) {
                 final String[] labels = {"Match my phone (light or dark)", "Always dark", "Always light"};
@@ -190,11 +182,11 @@ public class SettingsActivity extends Activity {
         });
         add(cov, themeRow);
         add(cov, Ui.row(this, R.drawable.ic_log, "Scan the WhatsApp screen",
-                "For fixing the cover if it misses. Saves what the app sees", new View.OnClickListener() {
+                "For fixing the cover: saves what the app sees on 3 screens", new View.OnClickListener() {
                     public void onClick(View v) {
-                        ChatCoverService.scanNext = true;
+                        ChatCoverService.scansLeft = 3;
                         Toast.makeText(SettingsActivity.this,
-                                "Now open a chat in WhatsApp, then read it in Settings > Debug log", Toast.LENGTH_LONG).show();
+                                "Now open a covered chat, pull the notification shade down, then go back. Read the result in Settings > Debug log", Toast.LENGTH_LONG).show();
                     }
                 }));
         root.addView(cov);
@@ -307,9 +299,6 @@ public class SettingsActivity extends Activity {
         faces.setVisibility(n == 0 ? View.GONE : View.VISIBLE);
 
         Ui.setSub(coverRow, ChatCoverService.isEnabled(this) ? "On" : "Off. Tap to turn it on");
-        Ui.setSub(overlayRow, Settings.canDrawOverlays(this)
-                ? "On. The cover stays under the notification shade"
-                : "Off. Turn it on so the cover never shows over the notification shade");
         int look = Config.getCoverTheme(this);
         Ui.setSub(themeRow, look == 1 ? "Always dark" : look == 2 ? "Always light" : "Match my phone");
 
