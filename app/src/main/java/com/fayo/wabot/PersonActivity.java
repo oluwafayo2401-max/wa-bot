@@ -112,6 +112,7 @@ public class PersonActivity extends Activity {
         Ui.addSwitch(this, coverRow, People.getCover(this, name), new CompoundButton.OnCheckedChangeListener() {
             public void onCheckedChanged(CompoundButton b, boolean checked) {
                 People.setCover(PersonActivity.this, name, checked);
+                if (!checked) People.clearCoverMsgs(PersonActivity.this, name);
                 if (checked && !ChatCoverService.isEnabled(PersonActivity.this)) {
                     Toast.makeText(PersonActivity.this,
                             "Now turn on the chat cover in Settings > Chat cover", Toast.LENGTH_LONG).show();

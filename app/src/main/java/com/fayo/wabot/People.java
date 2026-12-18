@@ -2,7 +2,11 @@ package com.fayo.wabot;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
+import org.json.JSONArray;
+import org.json.JSONObject;
 
 // Per-person rules, notes, and "take over" pauses.
 public class People {
@@ -55,6 +59,45 @@ public class People {
 
     public static void setCover(Context c, String name, boolean on) {
         sp(c).edit().putBoolean("cover:" + k(name), on).apply();
+    }
+
+    // the messages shown on this person's cover (so they stay there next time you open the chat)
+    public static List<CoverLogic.Msg> getCoverMsgs(Context c, String name) {
+        List<CoverLogic.Msg> out = new ArrayList<>();
+        try {
+            JSONArray a = new JSONArray(sp(c).getString("cmsgs:" + k(name), "[]"));
+            for (int i = 0; i < a.length(); i++) {
+                JSONObject o = a.getJSONObject(i);
+                CoverLogic.Msg m = new CoverLogic.Msg();
+                m.text = o.optString("t");
+                m.time = o.optString("tm");
+                m.out = o.optBoolean("o");
+                out.add(m);
+            }
+        } catch (Exception e) {
+            // start empty
+        }
+        return out;
+    }
+
+    public static void setCoverMsgs(Context c, String name, List<CoverLogic.Msg> msgs) {
+        try {
+            JSONArray a = new JSONArray();
+            for (CoverLogic.Msg m : msgs) {
+                JSONObject o = new JSONObject();
+                o.put("t", m.text.length() > 500 ? m.text.substring(0, 500) : m.text);
+                o.put("tm", m.time);
+                o.put("o", m.out);
+                a.put(o);
+            }
+            sp(c).edit().putString("cmsgs:" + k(name), a.toString()).apply();
+        } catch (Exception e) {
+            // keep the old list
+        }
+    }
+
+    public static void clearCoverMsgs(Context c, String name) {
+        sp(c).edit().remove("cmsgs:" + k(name)).apply();
     }
 
     // ms < 0 means "until I resume"
